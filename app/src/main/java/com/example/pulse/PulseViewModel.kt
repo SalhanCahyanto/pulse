@@ -13,7 +13,9 @@ import com.example.pulse.data.repository.CommunityRepository
 import com.example.pulse.data.repository.JournalRepository
 import com.example.pulse.data.repository.UserRepository
 import com.example.pulse.data.sensor.FitnessCalculator
+import com.example.pulse.data.sensor.LocationTrackingManager
 import com.example.pulse.data.sensor.StepSensorManager
+import com.example.pulse.data.sensor.WorkoutSessionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +53,9 @@ data class UserProfileUiState(
     val hasTriggeredGoalNotificationToday: Boolean = false,
     val allActivities: List<DailyActivity> = emptyList(),
     val journalNotes: List<JournalNote> = emptyList(),
-    val communityPosts: List<CommunityPost> = emptyList()
+    val communityPosts: List<CommunityPost> = emptyList(),
+    val workoutSession: WorkoutSessionState = WorkoutSessionState(),
+    val lastCompletedSession: WorkoutSessionState? = null
 ) {
     val latestCommunityPost: CommunityPost?
         get() = communityPosts.firstOrNull()
@@ -68,6 +72,7 @@ class PulseViewModel(
 ) : AndroidViewModel(application) {
 
     private val stepSensorManager = StepSensorManager(application)
+    private val locationTrackingManager = LocationTrackingManager(application)
 
     private val _uiState = MutableStateFlow(UserProfileUiState())
     val uiState: StateFlow<UserProfileUiState> = _uiState.asStateFlow()
@@ -99,6 +104,12 @@ class PulseViewModel(
             }
         }
 
+        viewModelScope.launch {
+            locationTrackingManager.sessionState.collectLatest { session ->
+                _uiState.update { it.copy(workoutSession = session) }
+            }
+        }
+
         stepSensorManager.startListening()
     }
 
@@ -108,7 +119,6 @@ class PulseViewModel(
 
         _uiState.update { it.copy(uid = uid) }
 
-        // 1. Memuat Profile dari Firestore
         val profileJob = viewModelScope.launch {
             userRepository.getUserProfileFlow(uid).collectLatest { profile ->
                 if (profile != null) {
@@ -142,7 +152,6 @@ class PulseViewModel(
         }
         userCollectionJobs.add(profileJob)
 
-        // 2. Memuat Riwayat Aktivitas Harian dari Firestore
         val activityJob = viewModelScope.launch {
             activityRepository.getAllDailyActivitiesFlow(uid).collectLatest { activities ->
                 val calculatedStreak = calculateStreak(activities)
@@ -172,7 +181,6 @@ class PulseViewModel(
         }
         userCollectionJobs.add(activityJob)
 
-        // 3. Memuat Catatan Jurnal dari Firestore
         val journalJob = viewModelScope.launch {
             journalRepository.getJournalNotesFlow(uid).collectLatest { notes ->
                 _uiState.update { currentState ->
@@ -181,6 +189,22 @@ class PulseViewModel(
             }
         }
         userCollectionJobs.add(journalJob)
+    }
+
+    fun startGpsTracking() = locationTrackingManager.startTracking()
+    fun pauseGpsTracking() = locationTrackingManager.pauseTracking()
+    fun resumeGpsTracking() = locationTrackingManager.resumeTracking()
+    fun stopGpsTracking() = locationTrackingManager.stopTracking()
+    fun startGpsSimulation() = locationTrackingManager.startGpsSimulation()
+
+    fun finishAndSaveWorkoutSession() {
+        val session = _uiState.value.workoutSession
+        if (session.stepsCount > 0 || session.distanceKm > 0) {
+            val newSteps = _uiState.value.todaySteps + session.stepsCount
+            updateTodaySteps(newSteps)
+        }
+        _uiState.update { it.copy(lastCompletedSession = session) }
+        locationTrackingManager.stopTracking()
     }
 
     fun seedDemoData() {
@@ -217,9 +241,9 @@ class PulseViewModel(
     override fun onCleared() {
         super.onCleared()
         stepSensorManager.stopListening()
+        locationTrackingManager.stopTracking()
     }
 
-    // Mengubah jumlah langkah hari ini & menghitung ulang jarak, kalori, XP, menit aktif, & hourlySteps
     fun updateTodaySteps(steps: Int) {
         val height = _uiState.value.heightCm.toDoubleOrNull() ?: 175.0
         val weight = _uiState.value.weightKg.toDoubleOrNull() ?: 62.0
@@ -381,9 +405,21 @@ class PulseViewModel(
         }
     }
 
+    fun updatePostContent(postId: String, newContent: String) {
+        viewModelScope.launch {
+            communityRepository.updatePostContent(postId, newContent)
+        }
+    }
+
     fun deleteCommunityPost(postId: String) {
         viewModelScope.launch {
             communityRepository.deleteCommunityPost(postId)
+        }
+    }
+
+    fun deleteComment(postId: String, commentId: String) {
+        viewModelScope.launch {
+            communityRepository.deleteComment(postId, commentId)
         }
     }
 

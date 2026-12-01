@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,9 +29,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.data.model.CommunityPost
-import com.example.pulse.data.repository.CommunityRepository
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LightBackground
 import com.example.pulse.ui.theme.LimeGreen
@@ -37,10 +39,25 @@ import com.example.pulse.ui.theme.TextGray
 import kotlinx.coroutines.launch
 
 @Composable
-fun ShareRouteScreen(navController: NavController) {
+fun ShareRouteScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val session = uiState.lastCompletedSession ?: uiState.workoutSession
+
     var caption by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
-    val repository = remember { CommunityRepository() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val distStr = "${session.distanceKm} km"
+    val calStr = "${session.caloriesKcal} kcal"
+    val paceStr = session.paceText
+    val steps = session.stepsCount
+
+    val routeMapList = remember(session.routePoints) {
+        session.routePoints.map { mapOf("lat" to it.first, "lng" to it.second) }
+    }
 
     Column(
         modifier = Modifier
@@ -57,15 +74,16 @@ fun ShareRouteScreen(navController: NavController) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_chevron_left),
-                contentDescription = "Back",
-                tint = DarkCard,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clickable { navController.popBackStack() }
-                    .padding(4.dp)
-            )
+            IconButton(
+                onClick = { navController.popBackStack() },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Cancel",
+                    tint = DarkCard
+                )
+            }
 
             Text(
                 text = "New Post",
@@ -74,7 +92,6 @@ fun ShareRouteScreen(navController: NavController) {
                 color = DarkCard
             )
 
-            val coroutineScope = rememberCoroutineScope()
             Text(
                 text = "Share",
                 style = MaterialTheme.typography.titleMedium,
@@ -83,14 +100,17 @@ fun ShareRouteScreen(navController: NavController) {
                 modifier = Modifier.clickable {
                     coroutineScope.launch {
                         val newPost = CommunityPost(
-                            authorName = "Naip",
+                            authorId = uiState.uid,
+                            authorName = uiState.fullName,
                             content = caption.ifBlank { "Just finished my workout! Feeling great 💪" },
-                            distanceText = "5.2 km",
-                            paceText = "5'15\" /km",
-                            caloriesText = "320 kcal",
+                            distanceText = distStr,
+                            paceText = paceStr,
+                            caloriesText = calStr,
+                            stepsCount = steps,
+                            routePoints = routeMapList,
                             createdAt = System.currentTimeMillis()
                         )
-                        repository.createCommunityPost(newPost)
+                        viewModel.communityRepository.createCommunityPost(newPost)
                         navController.navigate("community") {
                             popUpTo("community") { inclusive = true }
                         }
@@ -114,18 +134,19 @@ fun ShareRouteScreen(navController: NavController) {
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.Gray)
+                        .background(DarkCard),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_user),
-                        contentDescription = null,
-                        modifier = Modifier.align(Alignment.Center),
-                        tint = Color.White
+                    Text(
+                        text = uiState.fullName.take(1).uppercase().ifBlank { "U" },
+                        fontWeight = FontWeight.Bold,
+                        color = LimeGreen,
+                        fontSize = 20.sp
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text(text = "Naip", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkCard)
+                    Text(text = uiState.fullName, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkCard)
                     Text(text = "Public Post", fontSize = 12.sp, color = TextGray)
                 }
             }
@@ -163,25 +184,10 @@ fun ShareRouteScreen(navController: NavController) {
                     .clip(RoundedCornerShape(20.dp))
                     .background(DarkCard)
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val path = Path().apply {
-                        moveTo(size.width * 0.2f, size.height * 0.7f)
-                        cubicTo(
-                            size.width * 0.35f, size.height * 0.3f,
-                            size.width * 0.5f, size.height * 0.8f,
-                            size.width * 0.8f, size.height * 0.2f
-                        )
-                    }
-
-                    drawPath(
-                        path = path,
-                        color = LimeGreen,
-                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-
-                    drawCircle(color = LimeGreen, radius = 8.dp.toPx(), center = Offset(size.width * 0.2f, size.height * 0.7f))
-                    drawCircle(color = Color.Red, radius = 8.dp.toPx(), center = Offset(size.width * 0.8f, size.height * 0.2f))
-                }
+                InteractiveDarkMapCanvas(
+                    routePoints = session.routePoints,
+                    modifier = Modifier.fillMaxSize()
+                )
 
                 Box(
                     modifier = Modifier
@@ -208,15 +214,15 @@ fun ShareRouteScreen(navController: NavController) {
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("DISTANCE", color = TextGray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text("5.2 km", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(distStr, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("PACE", color = TextGray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text("5'15\"", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(paceStr, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("CALORIES", color = TextGray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text("320 kcal", color = LimeGreen, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(calStr, color = LimeGreen, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

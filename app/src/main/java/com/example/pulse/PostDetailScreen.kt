@@ -1,6 +1,5 @@
 package com.example.pulse
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,19 +9,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -30,8 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.pulse.data.model.CommunityPost
 import com.example.pulse.data.model.PostComment
-import com.example.pulse.data.repository.CommunityRepository
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LimeGreen
 import com.example.pulse.ui.theme.TextGray
@@ -40,18 +35,44 @@ import kotlinx.coroutines.launch
 @Composable
 fun PostDetailScreen(
     navController: NavController,
-    viewModel: PulseViewModel = viewModel()
+    viewModel: PulseViewModel = viewModel(),
+    postId: String = ""
 ) {
-    val repository = remember { CommunityRepository() }
-    var isLiked by remember { mutableStateOf(false) }
-    var likesCount by remember { mutableIntStateOf(24) }
-    var commentText by remember { mutableStateOf("") }
-    var commentsList by remember { mutableStateOf<List<PostComment>>(emptyList()) }
+    val uiState by viewModel.uiState.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        repository.getCommentsFlow("sample_post").collect { comments ->
-            commentsList = comments
+    var post by remember(uiState.communityPosts, postId) {
+        mutableStateOf(uiState.communityPosts.find { it.id == postId } ?: CommunityPost(
+            id = postId,
+            authorName = "Sarah Jenkins",
+            content = "Just crushed my morning run! New personal best on the river path today. Consistency is starting to pay off 💪",
+            distanceText = "8.4 km",
+            paceText = "5'12\" /km",
+            caloriesText = "540 kcal",
+            likedBy = listOf("sample_user"),
+            commentsCount = 3
+        ))
+    }
+
+    var isLiked by remember(post.likedBy, uiState.uid) {
+        mutableStateOf(post.likedBy.contains(uiState.uid))
+    }
+    var likesCount by remember(post.likedBy) { mutableIntStateOf(post.likedBy.size) }
+
+    var commentText by remember { mutableStateOf("") }
+    var commentsList by remember { mutableStateOf<List<PostComment>>(emptyList()) }
+
+    LaunchedEffect(postId) {
+        if (postId.isNotBlank()) {
+            val fetchedPost = viewModel.communityRepository.getPostById(postId)
+            if (fetchedPost != null) {
+                post = fetchedPost
+                isLiked = fetchedPost.likedBy.contains(uiState.uid)
+                likesCount = fetchedPost.likedBy.size
+            }
+            viewModel.communityRepository.getCommentsFlow(postId).collect { comments ->
+                commentsList = comments
+            }
         }
     }
 
@@ -135,10 +156,12 @@ fun PostDetailScreen(
                                     commentText = ""
                                     coroutineScope.launch {
                                         val newComment = PostComment(
-                                            authorName = viewModel.uiState.value.fullName,
-                                            text = textToSend
+                                            authorId = uiState.uid,
+                                            authorName = uiState.fullName,
+                                            text = textToSend,
+                                            createdAt = System.currentTimeMillis()
                                         )
-                                        repository.addComment("sample_post", newComment)
+                                        viewModel.communityRepository.addComment(post.id, newComment)
                                     }
                                 }
                             },
@@ -168,32 +191,42 @@ fun PostDetailScreen(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color.Gray, CircleShape),
+                            .clip(CircleShape)
+                            .background(Color.Gray),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_user),
-                            contentDescription = null,
-                            tint = Color.White
+                        Text(
+                            text = post.authorName.take(1).uppercase().ifBlank { "U" },
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 18.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text("Sarah Jenkins", fontWeight = FontWeight.Bold, color = DarkCard, fontSize = 16.sp)
-                        Text("2h ago", color = TextGray, fontSize = 12.sp)
+                        Text(post.authorName.ifBlank { "Anonymous Runner" }, fontWeight = FontWeight.Bold, color = DarkCard, fontSize = 16.sp)
+                        Text("Just now", color = TextGray, fontSize = 12.sp)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Just crushed my morning run! New personal best on the river path today. Consistency is starting to pay off 💪",
+                    text = post.content,
                     color = DarkCard,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                val convertedRoutePoints = remember(post.routePoints) {
+                    post.routePoints.mapNotNull { pt ->
+                        val lat = pt["lat"]
+                        val lng = pt["lng"]
+                        if (lat != null && lng != null) Pair(lat, lng) else null
+                    }
+                }
 
                 Column(
                     modifier = Modifier
@@ -205,61 +238,11 @@ fun PostDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(200.dp)
-                            .background(Color(0xFF1E222B))
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-
-                            drawRoundRect(
-                                color = Color(0xFF2A3628),
-                                topLeft = Offset(w * 0.5f, h * 0.1f),
-                                size = Size(w * 0.45f, h * 0.8f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(40f, 40f)
-                            )
-
-                            val blockColor = Color.White.copy(alpha = 0.03f)
-                            drawRoundRect(blockColor, Offset(w * 0.1f, h * 0.2f), Size(w * 0.15f, h * 0.2f), androidx.compose.ui.geometry.CornerRadius(20f, 20f))
-                            drawRoundRect(blockColor, Offset(w * 0.3f, h * 0.2f), Size(w * 0.15f, h * 0.2f), androidx.compose.ui.geometry.CornerRadius(20f, 20f))
-
-                            val path = Path().apply {
-                                moveTo(w * 0.25f, h * 0.8f)
-                                lineTo(w * 0.25f, h * 0.45f)
-                                lineTo(w * 0.5f, h * 0.45f)
-                                lineTo(w * 0.6f, h * 0.25f)
-                                lineTo(w * 0.8f, h * 0.3f)
-                                lineTo(w * 0.75f, h * 0.6f)
-                                lineTo(w * 0.6f, h * 0.7f)
-                                lineTo(w * 0.45f, h * 0.45f)
-                            }
-
-                            drawPath(
-                                path = path,
-                                color = LimeGreen,
-                                style = Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
-
-                            drawCircle(color = LimeGreen, radius = 10f, center = Offset(w * 0.25f, h * 0.8f))
-                            drawCircle(color = LimeGreen, radius = 10f, center = Offset(w * 0.45f, h * 0.45f), style = Stroke(width = 6f))
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .padding(12.dp)
-                                .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_footprints),
-                                    contentDescription = null,
-                                    tint = LimeGreen,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Morning run", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
+                        InteractiveDarkMapCanvas(
+                            routePoints = convertedRoutePoints,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
 
                     Row(
@@ -273,7 +256,7 @@ fun PostDetailScreen(
                             Icon(painterResource(id = R.drawable.ic_map_pin), contentDescription = null, tint = LimeGreen, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text("8.4 km", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(post.distanceText.ifBlank { "0.0 km" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text("DISTANCE", color = TextGray, fontSize = 9.sp, letterSpacing = 0.5.sp)
                             }
                         }
@@ -281,7 +264,7 @@ fun PostDetailScreen(
                             Icon(painterResource(id = R.drawable.ic_clock), contentDescription = null, tint = LimeGreen, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text("5'12\"", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(post.paceText.ifBlank { "0'00\" /km" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text("PACE", color = TextGray, fontSize = 9.sp, letterSpacing = 0.5.sp)
                             }
                         }
@@ -289,7 +272,7 @@ fun PostDetailScreen(
                             Icon(painterResource(id = R.drawable.ic_zap), contentDescription = null, tint = LimeGreen, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text("540 kcal", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(post.caloriesText.ifBlank { "0 kcal" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text("CALORIES", color = TextGray, fontSize = 9.sp, letterSpacing = 0.5.sp)
                             }
                         }
@@ -308,8 +291,8 @@ fun PostDetailScreen(
                             .background(if (isLiked) LimeGreen else Color(0xFFF3F4F6))
                             .clickable {
                                 isLiked = !isLiked
-                                if (isLiked) likesCount++ else likesCount--
-                                viewModel.toggleLikePost("sample_post", isLiked)
+                                if (isLiked) likesCount++ else likesCount = (likesCount - 1).coerceAtLeast(0)
+                                viewModel.toggleLikePost(post.id, isLiked)
                             }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -349,7 +332,7 @@ fun PostDetailScreen(
                 Row {
                     Text(likesCount.toString(), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = DarkCard)
                     Text(" Likes  •  ", fontSize = 12.sp, color = TextGray)
-                    Text("${commentsList.size + 3}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextGray)
+                    Text("${commentsList.size}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextGray)
                     Text(" Comments", fontSize = 12.sp, color = TextGray)
                 }
 
@@ -359,29 +342,37 @@ fun PostDetailScreen(
             }
 
             item {
-                Text("Comments (${commentsList.size + 3})", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = DarkCard)
+                Text("Comments (${commentsList.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = DarkCard)
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
             items(commentsList.size) { index ->
                 val comment = commentsList[index]
+                val isOwnComment = comment.authorId == uiState.uid
                 CommentItem(
                     name = comment.authorName.ifBlank { "User" },
                     time = "Just now",
                     text = comment.text,
-                    initial = comment.authorName.take(1).uppercase().ifBlank { "U" }
+                    initial = comment.authorName.take(1).uppercase().ifBlank { "U" },
+                    isOwnComment = isOwnComment,
+                    onDelete = {
+                        viewModel.deleteComment(post.id, comment.id)
+                    }
                 )
             }
-
-            item { CommentItem("Marcus Vance", "1h", "That pace! You're on fire 🔥", "M") }
-            item { CommentItem("Olivia Chen", "48m", "River path never disappoints. Nice work!", "O") }
-            item { CommentItem("Alex Morgan", "32m", "Consistency wins. Keep crushing it 💪", "A") }
         }
     }
 }
 
 @Composable
-fun CommentItem(name: String, time: String, text: String, initial: String) {
+fun CommentItem(
+    name: String,
+    time: String,
+    text: String,
+    initial: String,
+    isOwnComment: Boolean = false,
+    onDelete: () -> Unit = {}
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -402,6 +393,17 @@ fun CommentItem(name: String, time: String, text: String, initial: String) {
                 Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = DarkCard)
                 Spacer(modifier = Modifier.weight(1f))
                 Text(time, fontSize = 12.sp, color = TextGray)
+                if (isOwnComment) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete Comment",
+                        tint = Color(0xFFE53935),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { onDelete() }
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(text, fontSize = 14.sp, color = DarkCard)

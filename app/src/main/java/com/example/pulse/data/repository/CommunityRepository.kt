@@ -37,11 +37,31 @@ class CommunityRepository(
         awaitClose { listener.remove() }
     }
 
+    suspend fun getPostById(postId: String): CommunityPost? = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext null
+        try {
+            val snapshot = firestore.collection("community_posts").document(postId).get().await()
+            snapshot.toObject(CommunityPost::class.java)?.copy(id = snapshot.id)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun createCommunityPost(post: CommunityPost): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val docRef = firestore.collection("community_posts").document()
             val postWithId = post.copy(id = docRef.id)
             docRef.set(postWithId).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePostContent(postId: String, newContent: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext Result.failure(Exception("PostID wajib diisi"))
+        try {
+            firestore.collection("community_posts").document(postId).update("content", newContent).await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -114,6 +134,26 @@ class CommunityRepository(
                 transaction.update(postRef, "commentsCount", currentCount + 1)
             }.await()
             
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteComment(postId: String, commentId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (postId.isBlank() || commentId.isBlank()) return@withContext Result.failure(Exception("PostID dan CommentID wajib diisi"))
+        try {
+            val postRef = firestore.collection("community_posts").document(postId)
+            val commentRef = postRef.collection("comments").document(commentId)
+
+            firestore.runTransaction { transaction ->
+                val postSnap = transaction.get(postRef)
+                val currentCount = postSnap.getLong("commentsCount") ?: 1L
+                val newCount = (currentCount - 1).coerceAtLeast(0)
+                transaction.delete(commentRef)
+                transaction.update(postRef, "commentsCount", newCount)
+            }.await()
+
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

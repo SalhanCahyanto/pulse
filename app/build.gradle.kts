@@ -61,8 +61,9 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     // Google Maps Compose
     implementation("com.google.maps.android:maps-compose:4.3.3")
-    // Google Play Services for Maps
+    // Google Play Services for Maps & Location
     implementation("com.google.android.gms:play-services-maps:18.2.0")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     // WorkManager
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     // Firebase BoM, Auth, & Firestore

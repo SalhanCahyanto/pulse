@@ -24,12 +24,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.data.model.CommunityPost
-import com.example.pulse.data.repository.CommunityRepository
 import com.example.pulse.ui.theme.*
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,42 +33,13 @@ fun CommunityFeedScreen(
     navController: NavController,
     viewModel: PulseViewModel = viewModel()
 ) {
-    val repository = remember { CommunityRepository() }
-    var posts by remember { mutableStateOf<List<CommunityPost>>(emptyList()) }
+    val uiState by viewModel.uiState.collectAsState()
+    val posts = uiState.communityPosts
+
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        repository.getCommunityPostsFlow().collect { remotePosts ->
-            posts = if (remotePosts.isNotEmpty()) remotePosts else listOf(
-                CommunityPost(
-                    id = "1",
-                    authorName = "Sarah Jenkins",
-                    content = "Just crushed my morning run! New personal best on the river path today. Consistency is starting to pay off 💪",
-                    distanceText = "8.4 km",
-                    paceText = "5'12\" /km",
-                    caloriesText = "540 kcal",
-                    likedBy = listOf("sample_user"),
-                    commentsCount = 8,
-                    createdAt = System.currentTimeMillis() - 7200000
-                ),
-                CommunityPost(
-                    id = "2",
-                    authorName = "Marcus Vance",
-                    content = "Evening yoga and mobility session complete. Feeling refreshed, aligned, and ready to attack the week ahead 🧘",
-                    distanceText = "45 min",
-                    paceText = "112 bpm",
-                    caloriesText = "180 kcal",
-                    likedBy = emptyList(),
-                    commentsCount = 4,
-                    createdAt = System.currentTimeMillis() - 18000000
-                )
-            )
-        }
-    }
-
-    // Filter postingan berdasarkan query pencarian
     val filteredPosts = remember(posts, searchQuery) {
         if (searchQuery.isBlank()) posts
         else posts.filter {
@@ -126,18 +93,15 @@ fun CommunityFeedScreen(
                 val post = filteredPosts[index]
                 PostCard(
                     post = post,
-                    onClick = { navController.navigate("post_detail") },
-                    onDeletePost = {
-                        viewModel.deleteCommunityPost(post.id)
-                    },
-                    onLikeToggle = { isLiked ->
-                        viewModel.toggleLikePost(post.id, isLiked)
-                    }
+                    currentUserUid = uiState.uid,
+                    onClick = { navController.navigate("post_detail/${post.id}") },
+                    onDeletePost = { viewModel.deleteCommunityPost(post.id) },
+                    onEditPost = { newContent -> viewModel.updatePostContent(post.id, newContent) },
+                    onLikeToggle = { isLiked -> viewModel.toggleLikePost(post.id, isLiked) }
                 )
             }
         }
 
-        // Dialog Notifications Sheet
         if (showNotificationsSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showNotificationsSheet = false },
@@ -195,7 +159,6 @@ fun CommunityFeedScreen(
             }
         }
 
-        // Overlay Navigation & FAB
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -297,14 +260,25 @@ fun TopHeader(
 @Composable
 fun PostCard(
     post: CommunityPost,
+    currentUserUid: String,
     onClick: () -> Unit = {},
     onDeletePost: () -> Unit = {},
+    onEditPost: (String) -> Unit = {},
     onLikeToggle: (Boolean) -> Unit = {}
 ) {
-    var isLiked by remember(post) { mutableStateOf(post.likedBy.isNotEmpty()) }
-    var likesCount by remember(post) { mutableIntStateOf(post.likedBy.size) }
+    var isLiked by remember(post.likedBy, currentUserUid) {
+        mutableStateOf(post.likedBy.contains(currentUserUid))
+    }
+    var likesCount by remember(post.likedBy) { mutableIntStateOf(post.likedBy.size) }
+
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var editedCaption by remember(post.content) { mutableStateOf(post.content) }
+
+    val isAuthor = remember(post.authorId, currentUserUid) {
+        post.authorId == currentUserUid || post.authorId.isBlank()
+    }
 
     val context = LocalContext.current
 
@@ -332,7 +306,6 @@ fun PostCard(
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            // Header: User Info
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -341,13 +314,14 @@ fun PostCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.Gray)
+                        .background(Color.Gray),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_user),
-                        contentDescription = null,
-                        modifier = Modifier.align(Alignment.Center),
-                        tint = Color.White
+                    Text(
+                        text = post.authorName.take(1).uppercase().ifBlank { "U" },
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 18.sp
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -389,15 +363,57 @@ fun PostCard(
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Workout Post"))
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Hapus Postingan", color = Color(0xFFE53935), fontWeight = FontWeight.Bold) },
-                            onClick = {
-                                showMenu = false
-                                showDeleteDialog = true
-                            }
-                        )
+
+                        if (isAuthor) {
+                            DropdownMenuItem(
+                                text = { Text("Edit Caption", color = DarkCard, fontWeight = FontWeight.Medium) },
+                                onClick = {
+                                    showMenu = false
+                                    showEditDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Hapus Postingan", color = Color(0xFFE53935), fontWeight = FontWeight.Bold) },
+                                onClick = {
+                                    showMenu = false
+                                    showDeleteDialog = true
+                                }
+                            )
+                        }
                     }
                 }
+            }
+
+            if (showEditDialog) {
+                AlertDialog(
+                    onDismissRequest = { showEditDialog = false },
+                    title = { Text("Edit Caption Postingan", fontWeight = FontWeight.Bold, color = DarkCard) },
+                    text = {
+                        OutlinedTextField(
+                            value = editedCaption,
+                            onValueChange = { editedCaption = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showEditDialog = false
+                                onEditPost(editedCaption)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard)
+                        ) {
+                            Text("Simpan", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showEditDialog = false }) {
+                            Text("Batal", color = TextGray)
+                        }
+                    },
+                    containerColor = LightBackground
+                )
             }
 
             if (showDeleteDialog) {
@@ -436,7 +452,6 @@ fun PostCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Metrics Box
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,7 +488,6 @@ fun PostCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Footer: Actions
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionChip(
                     iconRes = R.drawable.ic_fire,

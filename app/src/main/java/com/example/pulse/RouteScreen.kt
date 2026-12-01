@@ -1,107 +1,67 @@
 package com.example.pulse
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.pulse.data.sensor.WorkoutSessionState
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LimeGreen
 import com.example.pulse.ui.theme.TextGray
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Polyline
-import com.google.maps.android.compose.rememberCameraPositionState
 
-// Layar Rute Peta (Peta GPS)
 @Composable
-fun GpsRouteScreen(navController: NavController) {
-    // State untuk melacak posisi vertikal (geser ke atas/bawah) panel informasi
+fun GpsRouteScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val workoutSession = uiState.workoutSession
+
     var offsetY by remember { mutableFloatStateOf(0f) }
-    
-    // Batas geser panel: minOffset (geser maksimal ke atas) & maxOffset (geser maksimal ke bawah)
     val minOffset = -220f
     val maxOffset = 280f
 
-    // Logika Animasi: Perubahan offset agar gerakan panel terasa mulus (spring physics) saat dilepas
     val animatedOffsetY by animateFloatAsState(
         targetValue = offsetY,
         animationSpec = spring(stiffness = 300f),
         label = "sheetOffsetAnimation"
     )
 
-    // Pengaturan Peta (Google Maps)
-    val startLocation = LatLng(37.4220, -122.0841)
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(startLocation, 15f)
-    }
-    
-    // Konfigurasi antarmuka peta (menyembunyikan tombol zoom, menampilkan kompas)
-    val mapUiSettings by remember {
-        mutableStateOf(
-            MapUiSettings(
-                zoomControlsEnabled = false,
-                compassEnabled = true
-            )
-        )
-    }
-
-    // Container utama layar dengan sistem tumpukan
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        // 1. LATAR BELAKANG: PETA & RUTE GPS
-        /* Bagian ini adalah kode GoogleMap asli yang saat ini dinonaktifkan sementara */
-        /* GoogleMap(
-            modifier = Modifier.fillMaxSize(),
-            cameraPositionState = cameraPositionState,
-            uiSettings = mapUiSettings
-        ) {
-            // Placeholder for real GPS route
-            // Polyline(
-            //     points = listOf(startLocation, LatLng(37.4225, -122.0845)),
-            //     color = LimeGreen,
-            //     width = 10f
-            // )
-        } */
-        
-        // Placeholder layar kosong pengganti GoogleMap
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF1E222B)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "MAP VIEW ACTIVE\n(Google Maps Temporarily Disabled)",
-                color = Color.White.copy(alpha = 0.3f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
+        // 1. LATAR BELAKANG: PETA CANVAS DARK MODE INTERAKTIF REAL-TIME
+        InteractiveDarkMapCanvas(
+            routePoints = workoutSession.routePoints,
+            modifier = Modifier.fillMaxSize()
+        )
 
         // UI Tombol Back di pojok kiri atas
         IconButton(
-            // Fungsi navigasi: Kembali ke halaman sebelumnya saat tombol panah kiri diklik
             onClick = { navController.popBackStack() },
             modifier = Modifier
                 .statusBarsPadding()
@@ -116,17 +76,14 @@ fun GpsRouteScreen(navController: NavController) {
             )
         }
 
-        // 2. PANEL BAWAH (ACTIVE SESSION) YANG BISA DIGESER (DRAG) KE ATAS & KE BAWAH
+        // 2. PANEL BAWAH (ACTIVE SESSION SHEET) YANG BISA DIGESER
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                // Offset animasi untuk menggerakkan panel secara vertikal
                 .offset(y = animatedOffsetY.dp)
-                // Logika deteksi gestur geser (drag) oleh pengguna
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragEnd = {
-                            // Fungsi Snap: Memosisikan panel ke batas terdekat saat jari dilepas
                             offsetY = when {
                                 offsetY < -100f -> minOffset
                                 offsetY > 120f -> maxOffset
@@ -134,19 +91,21 @@ fun GpsRouteScreen(navController: NavController) {
                             }
                         }
                     ) { _, dragAmount ->
-                        // Logika batas geser: Mengatur batas agar panel tidak keluar dari layar ke atas maupun ke bawah
                         offsetY = (offsetY + dragAmount).coerceIn(minOffset, maxOffset)
                     }
                 }
         ) {
-            // Komponen Sheet (Panel Informasi)
             ActiveSessionSheet(
+                sessionState = workoutSession,
                 onToggleMinimize = {
-                    // Fungsi aksi: Buka / tutup panel secara cepat (toggle) ketika indikator geser atas/bawah diklik
                     offsetY = if (offsetY > 100f) 0f else maxOffset
                 },
-                onShareClick = {
-                    // Fungsi navigasi: Membuka layar share route baru
+                onStartClick = { viewModel.startGpsTracking() },
+                onSimulateClick = { viewModel.startGpsSimulation() },
+                onPauseClick = { viewModel.pauseGpsTracking() },
+                onResumeClick = { viewModel.resumeGpsTracking() },
+                onFinishShareClick = {
+                    viewModel.finishAndSaveWorkoutSession()
                     navController.navigate("share_route")
                 }
             )
@@ -154,9 +113,123 @@ fun GpsRouteScreen(navController: NavController) {
     }
 }
 
-// UI Komponen: Panel Bawah Informasi Sesi Aktif (Active Session Sheet)
 @Composable
-fun ActiveSessionSheet(onToggleMinimize: () -> Unit, onShareClick: () -> Unit) {
+fun InteractiveDarkMapCanvas(
+    routePoints: List<Pair<Double, Double>>,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val pulseRadius by infiniteTransition.animateFloat(
+        initialValue = 8f,
+        targetValue = 22f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseRadius"
+    )
+
+    Box(
+        modifier = modifier.background(Color(0xFF191C24))
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Background Grid Streets Styling
+            val gridColor = Color.White.copy(alpha = 0.04f)
+            val streetColor = Color(0xFF2A2E3B)
+
+            // Draw pseudo street blocks
+            drawRoundRect(streetColor, Offset(w * 0.1f, h * 0.15f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.25f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
+            drawRoundRect(streetColor, Offset(w * 0.55f, h * 0.15f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.25f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
+            drawRoundRect(streetColor, Offset(w * 0.1f, h * 0.5f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.35f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
+            drawRoundRect(streetColor, Offset(w * 0.55f, h * 0.5f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.35f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
+
+            if (routePoints.size > 1) {
+                val lats = routePoints.map { it.first }
+                val lngs = routePoints.map { it.second }
+                val minLat = lats.minOrNull() ?: -6.175
+                val maxLat = lats.maxOrNull() ?: -6.174
+                val minLng = lngs.minOrNull() ?: 106.827
+                val maxLng = lngs.maxOrNull() ?: 106.828
+
+                val latRange = (maxLat - minLat).coerceAtLeast(0.0001)
+                val lngRange = (maxLng - minLng).coerceAtLeast(0.0001)
+
+                val margin = 80f
+                val drawW = w - (margin * 2)
+                val drawH = h - (margin * 2) - 150f
+
+                val path = Path()
+                routePoints.forEachIndexed { idx, pt ->
+                    val x = margin + ((pt.second - minLng) / lngRange * drawW).toFloat()
+                    val y = margin + (drawH - ((pt.first - minLat) / latRange * drawH)).toFloat()
+
+                    if (idx == 0) {
+                        path.moveTo(x, y)
+                    } else {
+                        path.lineTo(x, y)
+                    }
+                }
+
+                // Draw Polyline Route
+                drawPath(
+                    path = path,
+                    color = LimeGreen,
+                    style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                // Start Marker
+                val startPt = routePoints.first()
+                val startX = margin + ((startPt.second - minLng) / lngRange * drawW).toFloat()
+                val startY = margin + (drawH - ((startPt.first - minLat) / latRange * drawH)).toFloat()
+                drawCircle(color = LimeGreen, radius = 12f, center = Offset(startX, startY))
+                drawCircle(color = Color.Black, radius = 5f, center = Offset(startX, startY))
+
+                // End / Current Marker
+                val endPt = routePoints.last()
+                val endX = margin + ((endPt.second - minLng) / lngRange * drawW).toFloat()
+                val endY = margin + (drawH - ((endPt.first - minLat) / latRange * drawH)).toFloat()
+                drawCircle(color = LimeGreen.copy(alpha = 0.35f), radius = pulseRadius, center = Offset(endX, endY))
+                drawCircle(color = LimeGreen, radius = 10f, center = Offset(endX, endY))
+                drawCircle(color = Color.White, radius = 4f, center = Offset(endX, endY))
+            }
+        }
+
+        if (routePoints.isEmpty()) {
+            Text(
+                text = "GPS READY • TAP START OR SIMULASI GPS",
+                color = LimeGreen.copy(alpha = 0.8f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun ActiveSessionSheet(
+    sessionState: WorkoutSessionState,
+    onToggleMinimize: () -> Unit,
+    onStartClick: () -> Unit,
+    onSimulateClick: () -> Unit,
+    onPauseClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    onFinishShareClick: () -> Unit
+) {
+    val durationFormatted = remember(sessionState.durationSeconds) {
+        val hrs = sessionState.durationSeconds / 3600
+        val mins = (sessionState.durationSeconds % 3600) / 60
+        val secs = sessionState.durationSeconds % 60
+        if (hrs > 0) String.format("%02d:%02d:%02d", hrs, mins, secs)
+        else String.format("%02d:%02d", mins, secs)
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -170,11 +243,9 @@ fun ActiveSessionSheet(onToggleMinimize: () -> Unit, onShareClick: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 16.dp)
                 .navigationBarsPadding()
         ) {
-            // UI Garis Penanda Geser (Handle Dragging) di bagian atas panel
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Fungsi aksi: Memanggil toggle (buka/tutup) saat indikator ini diklik
                     .clickable { onToggleMinimize() }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
@@ -188,34 +259,31 @@ fun ActiveSessionSheet(onToggleMinimize: () -> Unit, onShareClick: () -> Unit) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // UI Bagian Header Panel (Status Sesi Aktif)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Fungsi aksi: Memanggil toggle panel saat judul diklik
                     .clickable { onToggleMinimize() },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
                     Text(
-                        text = "ACTIVE SESSION",
+                        text = if (sessionState.isTracking) "ACTIVE SESSION ($durationFormatted)" else "WORKOUT SESSION",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black.copy(alpha = 0.6f),
                         letterSpacing = 1.sp
                     )
                     Text(
-                        text = "Morning Walking",
+                        text = "Outdoor Walking",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.Black
                     )
                 }
 
-                // UI Badge Indikator LIVE (Titik hijau dan teks Live)
                 Surface(
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.08f)
@@ -227,11 +295,11 @@ fun ActiveSessionSheet(onToggleMinimize: () -> Unit, onShareClick: () -> Unit) {
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
-                                .background(Color(0xFF10B981), CircleShape)
+                                .background(if (sessionState.isTracking) Color(0xFF10B981) else Color.Gray, CircleShape)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "LIVE",
+                            text = if (sessionState.isTracking) "LIVE" else "READY",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.Black
@@ -240,61 +308,96 @@ fun ActiveSessionSheet(onToggleMinimize: () -> Unit, onShareClick: () -> Unit) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // UI Bagian 3 Kotak Statistik (Jarak, Kalori, Langkah)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Kartu Statistik Jarak Tempuh
                 StatCard(
                     modifier = Modifier.weight(1f),
                     iconRes = R.drawable.ic_map_pin,
                     label = "Distance",
-                    value = "5.2 km"
+                    value = "${sessionState.distanceKm} km"
                 )
-                // Kartu Statistik Kalori Terbakar
                 StatCard(
                     modifier = Modifier.weight(1f),
                     iconRes = R.drawable.ic_fire,
                     label = "Calories",
-                    value = "320 kcal"
+                    value = "${sessionState.caloriesKcal} kcal"
                 )
-                // Kartu Statistik Jumlah Langkah
                 StatCard(
                     modifier = Modifier.weight(1f),
-                    iconRes = R.drawable.ic_footprints, // Or another icon if footprints doesn't exist
+                    iconRes = R.drawable.ic_footprints,
                     label = "Steps",
-                    value = "8,432"
+                    value = "%,d".format(sessionState.stepsCount)
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // UI Tombol Bagikan Rute (Share Route Button)
-            Button(
-                // Aksi saat tombol bagikan ditekan
-                onClick = onShareClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DarkCard)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_route),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Share Route",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            // Control Action Buttons
+            if (!sessionState.isTracking) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = onStartClick,
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(25.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DarkCard, contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Start GPS", fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onSimulateClick,
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(25.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
+                    ) {
+                        Text("Simulasi GPS 🚀", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (sessionState.isPaused) {
+                        Button(
+                            onClick = onResumeClick,
+                            modifier = Modifier.weight(1f).height(50.dp),
+                            shape = RoundedCornerShape(25.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981), contentColor = Color.White)
+                        ) {
+                            Text("Resume", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = onPauseClick,
+                            modifier = Modifier.weight(1f).height(50.dp),
+                            shape = RoundedCornerShape(25.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935), contentColor = Color.White)
+                        ) {
+                            Text("Pause", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Button(
+                        onClick = onFinishShareClick,
+                        modifier = Modifier.weight(1f).height(50.dp),
+                        shape = RoundedCornerShape(25.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DarkCard, contentColor = Color.White)
+                    ) {
+                        Icon(painterResource(id = R.drawable.ic_route), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Finish & Share", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -302,7 +405,6 @@ fun ActiveSessionSheet(onToggleMinimize: () -> Unit, onShareClick: () -> Unit) {
     }
 }
 
-// UI Komponen Pembantu: Untuk menampilkan kotak data statistik kecil di panel bawah
 @Composable
 fun StatCard(
     modifier: Modifier = Modifier,
@@ -317,15 +419,15 @@ fun StatCard(
         shadowElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 16.dp, horizontal = 12.dp)
+            modifier = Modifier.padding(vertical = 14.dp, horizontal = 10.dp)
         ) {
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = null,
                 tint = Color.Black,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = label,
                 fontSize = 11.sp,
@@ -335,7 +437,7 @@ fun StatCard(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = value,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 color = Color.Black,
                 fontWeight = FontWeight.Bold
             )
