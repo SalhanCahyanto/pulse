@@ -15,39 +15,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LightBackground
 import com.example.pulse.ui.theme.LimeGreen
 import com.example.pulse.ui.theme.TextGray
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavController
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.tooling.preview.Preview
+import com.example.pulse.util.StatsAggregator
 
 // Halaman Pencapaian Streak (Beruntun)
 @Composable
 fun StreakMilestoneScreen(
     navController: NavController? = null,
     viewModel: PulseViewModel = viewModel(),
-    // Default aksi tombol kembali (kembali ke halaman Home)
     onBackClick: () -> Unit = {
         navController?.navigate("home") {
             popUpTo("home") { inclusive = false }
@@ -58,10 +57,12 @@ fun StreakMilestoneScreen(
     val uiState by viewModel.uiState.collectAsState()
     val streak = uiState.streakDays
 
-    // Mendapatkan context untuk aksi Intent berbagi (Share)
+    val activeDays = remember(uiState.allActivities) {
+        StatsAggregator.getWeeklyActiveDays(uiState.allActivities)
+    }
+
     val context = LocalContext.current
 
-    // Container utama layar
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -70,28 +71,17 @@ fun StreakMilestoneScreen(
             .padding(top = 24.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
-        // =======================
-        // UI TOMBOL KEMBALI (BACK BUTTON)
-        // =======================
-
         Row(
             modifier = Modifier.fillMaxWidth()
         ) {
-
-            // Tombol Back di pojok kiri atas
             Box(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
                     .background(Color(0xFFB8B8B8))
-                    // Fungsi navigasi untuk kembali ke halaman sebelumnya
-                    .clickable {
-                        onBackClick()
-                    },
+                    .clickable { onBackClick() },
                 contentAlignment = Alignment.Center
             ) {
-
                 Icon(
                     painter = painterResource(id = R.drawable.ic_chevron_left),
                     contentDescription = "Back",
@@ -103,17 +93,10 @@ fun StreakMilestoneScreen(
 
         Spacer(modifier = Modifier.height(30.dp))
 
-
-        // UI GRAFIK API & ANGKA STREAK (FIRE + STREAK NUMBER)
-
-
         Box(
-            modifier = Modifier
-                .size(width = 190.dp, height = 155.dp),
+            modifier = Modifier.size(width = 190.dp, height = 155.dp),
             contentAlignment = Alignment.Center
         ) {
-
-            // Efek cahaya (Glow) di belakang ikon api
             Box(
                 modifier = Modifier
                     .size(145.dp)
@@ -129,7 +112,6 @@ fun StreakMilestoneScreen(
                     )
             )
 
-            // Ikon Api Utama
             Icon(
                 painter = painterResource(id = R.drawable.ic_fire),
                 contentDescription = "Streak Fire",
@@ -137,7 +119,6 @@ fun StreakMilestoneScreen(
                 modifier = Modifier.size(78.dp)
             )
 
-            // Teks Angka Streak
             Text(
                 text = streak.toString(),
                 style = MaterialTheme.typography.displayLarge,
@@ -157,9 +138,6 @@ fun StreakMilestoneScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-
-        // UI JUDUL HALAMAN (TITLE)
-
         Text(
             text = "$streak-Day Streak!",
             style = MaterialTheme.typography.headlineMedium,
@@ -177,18 +155,9 @@ fun StreakMilestoneScreen(
 
         Spacer(modifier = Modifier.height(34.dp))
 
-        // =======================
-        // UI KARTU PROGRES MINGGUAN (WEEKLY PROGRESS)
-        // =======================
-
-        WeeklyProgressCard(
-            completedDays = streak
-        )
+        WeeklyProgressCard(activeDays = activeDays)
 
         Spacer(modifier = Modifier.height(22.dp))
-
-
-        // UI KARTU PENGHARGAAN (BADGE CARD)
 
         WarriorBadgeCard(
             currentDays = streak,
@@ -197,40 +166,25 @@ fun StreakMilestoneScreen(
 
         Spacer(modifier = Modifier.weight(1f))
 
-
-        // UI TOMBOL BAGIKAN (SHARE BUTTON)
-
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(58.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(LimeGreen)
-                // Logika aksi saat tombol Share diklik
                 .clickable {
-                    // Membuat intent untuk membagikan teks pencapaian streak
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-
                         putExtra(
                             Intent.EXTRA_TEXT,
-                            "🔥 I'm on a $streak-Day Streak! Keep moving!"
+                            "🔥 I'm on a $streak-Day Streak on SORA! Keep moving!"
                         )
                     }
-
-                    // Menjalankan aksi bagikan menggunakan menu dialog bawaan Android
-                    context.startActivity(
-                        Intent.createChooser(
-                            shareIntent,
-                            "Share Milestone"
-                        )
-                    )
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Milestone"))
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-
             Icon(
                 imageVector = Icons.Default.Share,
                 contentDescription = "Share",
@@ -250,36 +204,19 @@ fun StreakMilestoneScreen(
     }
 }
 
-
-// KOMPONEN PEMBANTU: KARTU PROGRES MINGGUAN (WEEKLY PROGRESS)
-
-
 @Composable
 private fun WeeklyProgressCard(
-    completedDays: Int
+    activeDays: List<Boolean>
 ) {
-
-    val days = listOf(
-        "M",
-        "T",
-        "W",
-        "T",
-        "F",
-        "S",
-        "S"
-    )
+    val days = listOf("M", "T", "W", "T", "F", "S", "S")
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFFD2D6DC))
-            .padding(
-                horizontal = 20.dp,
-                vertical = 18.dp
-            )
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
-
         Text(
             text = "WEEKLY PROGRESS",
             style = MaterialTheme.typography.labelSmall,
@@ -293,50 +230,33 @@ private fun WeeklyProgressCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-
-            // Menampilkan indikator (kapsul) untuk setiap hari dalam seminggu
             days.forEachIndexed { index, day ->
-
+                val isCompleted = activeDays.getOrElse(index) { false }
                 DayIndicator(
                     day = day,
-                    completed = index < completedDays
+                    completed = isCompleted
                 )
             }
         }
     }
 }
 
-
-// KOMPONEN PEMBANTU: INDIKATOR HARI (DAY INDICATOR)
-
 @Composable
 private fun DayIndicator(
     day: String,
     completed: Boolean
 ) {
-
-    // Logika warna latar belakang: Hijau jika selesai, Biru/Hitam jika belum
-    val backgroundColor =
-        if (completed) LimeGreen
-        else DarkCard
-
-    // Logika warna konten (huruf dan titik): Biru/Hitam jika selesai, Abu-abu jika belum
-    val contentColor =
-        if (completed) DarkCard
-        else Color(0xFF808790)
+    val backgroundColor = if (completed) LimeGreen else DarkCard
+    val contentColor = if (completed) DarkCard else Color(0xFF808790)
 
     Column(
         modifier = Modifier
-            .size(
-                width = 37.dp,
-                height = 60.dp
-            )
+            .size(width = 37.dp, height = 60.dp)
             .clip(RoundedCornerShape(19.dp))
             .background(backgroundColor),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-
         Text(
             text = day,
             style = MaterialTheme.typography.labelSmall,
@@ -346,41 +266,22 @@ private fun DayIndicator(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Titik bawah indikator
-        if (completed) {
-            // Titik hitam untuk hari yang telah diselesaikan
-            Box(
-                modifier = Modifier
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(DarkCard)
-            )
-        } else {
-            // Titik abu-abu untuk hari yang belum diselesaikan
-            Box(
-                modifier = Modifier
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF555B63))
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(if (completed) DarkCard else Color(0xFF555B63))
+        )
     }
 }
-
-
-
-// KOMPONEN PEMBANTU: 7 DAY WARRIOR BADGE
-
 
 @Composable
 private fun WarriorBadgeCard(
     currentDays: Int,
     targetDays: Int
 ) {
-
-    // Logika perhitungan progres bar (0.0 - 1.0)
-    val progress =
-        currentDays.toFloat() / targetDays.toFloat()
+    val progress = (currentDays.toFloat() / targetDays.toFloat()).coerceIn(0f, 1f)
+    val isUnlocked = currentDays >= targetDays
 
     Column(
         modifier = Modifier
@@ -389,26 +290,18 @@ private fun WarriorBadgeCard(
             .background(Color(0xFFD2D6DC))
             .padding(18.dp)
     ) {
-
         Row(
             verticalAlignment = Alignment.CenterVertically
         ) {
-
-            // UI Ikon Badge Penghargaan
             Box(
                 modifier = Modifier
                     .size(55.dp)
                     .clip(CircleShape)
-                    .background(
-                        LimeGreen.copy(alpha = 0.38f)
-                    ),
+                    .background(LimeGreen.copy(alpha = 0.38f)),
                 contentAlignment = Alignment.Center
             ) {
-
                 Icon(
-                    painter = painterResource(
-                        id = R.drawable.ic_award
-                    ),
+                    painter = painterResource(id = R.drawable.ic_award),
                     contentDescription = "Warrior Badge",
                     tint = LimeGreen,
                     modifier = Modifier.size(29.dp)
@@ -418,7 +311,6 @@ private fun WarriorBadgeCard(
             Spacer(modifier = Modifier.size(16.dp))
 
             Column {
-
                 Text(
                     text = "7-Day Warrior Badge",
                     style = MaterialTheme.typography.titleMedium,
@@ -429,16 +321,16 @@ private fun WarriorBadgeCard(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "$currentDays of $targetDays days completed",
+                    text = if (isUnlocked) "Unlocked! 🎉 Great job completing the challenge." else "$currentDays of $targetDays days completed",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextGray
+                    color = if (isUnlocked) DarkCard else TextGray,
+                    fontWeight = if (isUnlocked) FontWeight.Bold else FontWeight.Normal
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(17.dp))
 
-        // UI Bar Progres (Progress bar)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -446,8 +338,6 @@ private fun WarriorBadgeCard(
                 .clip(RoundedCornerShape(10.dp))
                 .background(DarkCard)
         ) {
-
-            // Indikator garis progres yang terisi
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress)

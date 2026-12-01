@@ -20,48 +20,67 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.pulse.data.sensor.FitnessCalculator
 import com.example.pulse.ui.theme.*
+import com.example.pulse.util.StatChartItem
+import com.example.pulse.util.StatsAggregator
 
 @Composable
 fun DistanceDetailScreen(
     navController: NavController,
     viewModel: PulseViewModel = viewModel()
 ) {
-    // Mengamati StateFlow dari PulseViewModel
     val uiState by viewModel.uiState.collectAsState()
-
     var selectedTab by remember { mutableStateOf("Week") }
 
-    // Container utama layar dengan background gelap
+    val todayAct = remember(uiState.allActivities) {
+        uiState.allActivities.find { it.dateKey.isNotEmpty() }
+    }
+
+    val chartItems = remember(selectedTab, uiState.allActivities) {
+        when (selectedTab) {
+            "Day" -> StatsAggregator.getDayData(todayAct)
+            "Month" -> StatsAggregator.getMonthData(uiState.allActivities)
+            "Year" -> StatsAggregator.getYearData(uiState.allActivities)
+            else -> StatsAggregator.getWeekData(uiState.allActivities)
+        }
+    }
+
+    val summary = remember(chartItems) {
+        StatsAggregator.calculateSummary(chartItems)
+    }
+
+    val targetDistance = remember(uiState.dailyStepGoal, uiState.heightCm, uiState.gender) {
+        val h = uiState.heightCm.toDoubleOrNull() ?: 175.0
+        FitnessCalculator.calculateDistanceKm(uiState.dailyStepGoal, h, uiState.gender)
+    }
+
+    val headerTitle = if (selectedTab == "Day") "Daily Overview" else "${selectedTab}ly Overview"
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground) // Uses the DarkBackground for the top portion
+            .background(DarkBackground)
     ) {
-        // UI Bagian Atas (Mendorong bottom sheet ke bawah)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f) // Takes the available space above the bottom sheet
+                .weight(1f)
                 .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // UI Bagian Header (Judul dan Tombol Kembali)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Tombol Back di pojok kiri atas
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .background(DarkCard, shape = CircleShape)
                         .clip(CircleShape)
-                        .clickable { navController.popBackStack() }, // Fungsi navigasi untuk kembali ke halaman sebelumnya
+                        .clickable { navController.popBackStack() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -74,13 +93,12 @@ fun DistanceDetailScreen(
                 
                 Spacer(modifier = Modifier.weight(1f))
                 
-                // Judul Halaman
                 Text(
                     text = "Distance Detail",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    modifier = Modifier.padding(end = 48.dp) // Offset for visual center
+                    modifier = Modifier.padding(end = 48.dp)
                 )
                 
                 Spacer(modifier = Modifier.weight(1f))
@@ -88,14 +106,12 @@ fun DistanceDetailScreen(
             
             Spacer(modifier = Modifier.weight(1f))
             
-            // UI Bagian Grafik Lingkaran Utama (Hero Graphic)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth(0.5f)
                     .aspectRatio(1f)
             ) {
-                // Outer Arc
                 Canvas(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                     drawArc(
                         color = Color.Gray.copy(alpha = 0.3f),
@@ -104,16 +120,17 @@ fun DistanceDetailScreen(
                         useCenter = false,
                         style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
                     )
+                    val safeTarget = if (targetDistance <= 0) 7.0 else targetDistance
+                    val sweep = ((uiState.todayDistanceKm / safeTarget) * 270.0).toFloat().coerceIn(0f, 270f)
                     drawArc(
                         color = LimeGreen,
                         startAngle = 135f,
-                        sweepAngle = 180f,
+                        sweepAngle = sweep,
                         useCenter = false,
                         style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
                 
-                // Inner Center Circle
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -138,7 +155,6 @@ fun DistanceDetailScreen(
             
             Spacer(modifier = Modifier.weight(1f))
             
-            // UI Teks Nilai (Value) di bawah grafik
             Text(
                 text = "${uiState.todayDistanceKm} km",
                 style = MaterialTheme.typography.headlineLarge,
@@ -153,7 +169,6 @@ fun DistanceDetailScreen(
             )
         }
         
-        // Bottom Sheet (Lembar Bawah) untuk menampilkan detail statistik
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -164,7 +179,6 @@ fun DistanceDetailScreen(
                 .padding(24.dp)
         ) {
             Column {
-                // UI Tab Selector untuk memilih periode (Day, Week, Month, Year)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -199,20 +213,19 @@ fun DistanceDetailScreen(
                 
                 Spacer(modifier = Modifier.height(20.dp))
                 
-                // UI Judul Dinamis berdasarkan Tab yang dipilih
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${selectedTab}ly Overview",
+                        text = headerTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = DarkBackground
                     )
                     Text(
-                        text = "Avg: 1.5 km / day",
+                        text = "Avg: ${summary.avgDistanceKm} km / day",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextGray
                     )
@@ -220,14 +233,12 @@ fun DistanceDetailScreen(
                 
                 Spacer(modifier = Modifier.height(20.dp))
                 
-                // Menampilkan grafik bar dinamis (Scrollable)
-                DynamicChartSection(selectedTab = selectedTab)
+                DynamicChartSection(items = chartItems)
                 
                 Spacer(modifier = Modifier.height(24.dp))
                 HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
                 Spacer(modifier = Modifier.height(20.dp))
                 
-                // UI Bagian Footer (Bawah) untuk statistik rata-rata
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -239,7 +250,7 @@ fun DistanceDetailScreen(
                     StatItem(
                         iconRes = R.drawable.ic_chart_line,
                         label = "AVERAGE",
-                        value = "3 Km"
+                        value = "${summary.avgDistanceKm} Km"
                     )
                     VerticalDivider(
                         modifier = Modifier
@@ -250,7 +261,7 @@ fun DistanceDetailScreen(
                     StatItem(
                         iconRes = R.drawable.ic_arrow_up,
                         label = "HIGHEST",
-                        value = "6,5 Km"
+                        value = "${summary.highestDistanceKm} Km"
                     )
                     VerticalDivider(
                         modifier = Modifier
@@ -261,7 +272,7 @@ fun DistanceDetailScreen(
                     StatItem(
                         iconRes = R.drawable.ic_arrow_down_right,
                         label = "LOWEST",
-                        value = "2,3 Km"
+                        value = "${summary.lowestDistanceKm} Km"
                     )
                 }
             }
@@ -297,49 +308,20 @@ fun StatItem(iconRes: Int, label: String, value: String) {
     }
 }
 
-data class ChartData(val label: String, val value: Float, val isHighlighted: Boolean = false)
-
-// Komponen pembantu untuk menampilkan daftar grafik bar
 @Composable
-fun DynamicChartSection(selectedTab: String, modifier: Modifier = Modifier) {
-    // Logic untuk membuat data grafik palsu berdasarkan tab yang dipilih
-    val chartData = remember(selectedTab) {
-        when (selectedTab) {
-            "Day" -> (0..23).map {
-                val label = "${it.toString().padStart(2, '0')}:00"
-                // Fixed pseudo-random looking values for consistency
-                val values = listOf(0.3f, 0.2f, 0.4f, 0.3f, 0.5f, 0.6f, 0.8f, 0.9f, 0.7f, 0.6f, 0.5f, 0.4f)
-                val value = values[it % values.size]
-                ChartData(label, value, isHighlighted = it == 12)
-            }
-            "Month" -> listOf(
-                ChartData("Jan", 0.4f), ChartData("Feb", 0.5f), ChartData("Mar", 0.6f),
-                ChartData("Apr", 0.8f), ChartData("May", 0.7f), ChartData("Jun", 0.9f),
-                ChartData("Jul", 1.0f, true), ChartData("Aug", 0.6f), ChartData("Sep", 0.5f),
-                ChartData("Oct", 0.4f), ChartData("Nov", 0.5f), ChartData("Dec", 0.7f)
-            )
-            "Year" -> listOf(
-                ChartData("2021", 0.5f), ChartData("2022", 0.7f), ChartData("2023", 0.6f),
-                ChartData("2024", 0.9f), ChartData("2025", 0.8f), ChartData("2026", 1.0f, true)
-            )
-            "Week" -> listOf( // Default to Week
-                ChartData("Mon", 0.6f), ChartData("Tue", 0.4f), ChartData("Wed", 0.8f, true),
-                ChartData("Thu", 0.3f), ChartData("Fri", 0.7f), ChartData("Sat", 1.0f), ChartData("Sun", 0.5f)
-            )
-            else -> emptyList()
-        }
-    }
+fun DynamicChartSection(items: List<StatChartItem>, modifier: Modifier = Modifier) {
+    val maxDist = remember(items) { (items.maxOfOrNull { it.distanceKm } ?: 1.0).coerceAtLeast(0.1) }
 
-    // UI Daftar bar yang bisa di-scroll horizontal
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
-            .height(140.dp), // Total height of the chart area
+            .height(140.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        items(chartData) { data ->
+        items(items) { data ->
+            val ratio = (data.distanceKm / maxDist).toFloat().coerceIn(0.05f, 1f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
@@ -348,7 +330,7 @@ fun DynamicChartSection(selectedTab: String, modifier: Modifier = Modifier) {
                 Box(
                     modifier = Modifier
                         .width(12.dp)
-                        .fillMaxHeight(data.value * 0.75f) // Scale max height to 75% to leave room for text
+                        .fillMaxHeight(ratio * 0.75f)
                         .background(
                             color = if (data.isHighlighted) LimeGreen else LimeGreen.copy(alpha = 0.4f),
                             shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)

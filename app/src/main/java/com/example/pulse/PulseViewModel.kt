@@ -75,26 +75,22 @@ class PulseViewModel(
     private var userCollectionJobs: MutableList<Job> = mutableListOf()
 
     init {
-        // Load hari ini langkah dari SharedPreferences agar tidak 0 secara lokal
         val initialTodaySteps = stepSensorManager.loadTodaySteps()
         if (initialTodaySteps > 0) {
             updateTodaySteps(initialTodaySteps)
         }
 
-        // Amati status autentikasi dan muat data pengguna dari Firestore
         val currentUid = authRepository.currentUid
         if (!currentUid.isNullOrBlank()) {
             observeUserData(currentUid)
         }
 
-        // Amati Feed Komunitas Global Real-time
         viewModelScope.launch {
             communityRepository.getCommunityPostsFlow().collectLatest { posts ->
                 _uiState.update { it.copy(communityPosts = posts) }
             }
         }
 
-        // Mengamati Sensor Langkah Real-time
         viewModelScope.launch {
             stepSensorManager.stepCountState.collectLatest { stepsFromSensor ->
                 if (stepsFromSensor >= 0) {
@@ -168,6 +164,10 @@ class PulseViewModel(
                         todayActiveMinutes = min
                     )
                 }
+
+                if (activities.isEmpty()) {
+                    seedDemoData()
+                }
             }
         }
         userCollectionJobs.add(activityJob)
@@ -181,6 +181,37 @@ class PulseViewModel(
             }
         }
         userCollectionJobs.add(journalJob)
+    }
+
+    fun seedDemoData() {
+        val uid = _uiState.value.uid
+        if (uid.isBlank()) return
+        val cal = Calendar.getInstance()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val mockSteps = listOf(8500, 6200, 10400, 7800, 9200, 11500, 6800)
+
+        viewModelScope.launch {
+            for (i in 6 downTo 0) {
+                val tempCal = cal.clone() as Calendar
+                tempCal.add(Calendar.DAY_OF_YEAR, -i)
+                val dateStr = sdf.format(tempCal.time)
+                val steps = mockSteps[i % mockSteps.size]
+                val dist = FitnessCalculator.calculateDistanceKm(steps, 175.0, "Male")
+                val kcal = FitnessCalculator.calculateActiveCalories(steps, 62.0)
+                val hourly = mapOf("08:00" to steps / 2, "18:00" to steps / 2)
+
+                val act = DailyActivity(
+                    dateKey = dateStr,
+                    steps = steps,
+                    distanceKm = dist,
+                    caloriesKcal = kcal,
+                    restingKcal = 1550,
+                    activeMinutes = steps / 110,
+                    hourlySteps = hourly
+                )
+                activityRepository.saveDailyActivity(uid, act)
+            }
+        }
     }
 
     override fun onCleared() {
@@ -200,7 +231,6 @@ class PulseViewModel(
         val xp = FitnessCalculator.calculateUserXp(steps, _uiState.value.streakDays)
         val level = FitnessCalculator.calculateUserLevel(xp)
 
-        // Cek Pemicu Notifikasi Goal Achieved 100%
         if (steps >= _uiState.value.dailyStepGoal && !_uiState.value.hasTriggeredGoalNotificationToday && _uiState.value.dailyStepGoal > 0) {
             com.example.pulse.util.NotificationHelper.showGoalAchievedNotification(
                 context = getApplication(),
@@ -263,19 +293,16 @@ class PulseViewModel(
         }
     }
 
-    // Mode Demo / Simulasi: Menambah +500 langkah secara instan
     fun addSimulatedSteps(additionalSteps: Int = 500) {
         val newSteps = stepSensorManager.addSimulatedSteps(additionalSteps)
         updateTodaySteps(newSteps)
     }
 
-    // Reset langkah simulasi untuk pengujian emulator
     fun resetSimulatedSteps() {
         val newSteps = stepSensorManager.resetSimulatedSteps()
         updateTodaySteps(newSteps)
     }
 
-    // Memperbarui profil pengguna
     fun updateProfile(fullName: String, email: String) {
         val uid = _uiState.value.uid
         if (uid.isBlank()) return
@@ -284,7 +311,6 @@ class PulseViewModel(
         }
     }
 
-    // Memperbarui foto profil
     fun updatePhotoUri(photoUri: String) {
         val uid = _uiState.value.uid
         if (uid.isBlank()) return
@@ -294,7 +320,6 @@ class PulseViewModel(
         }
     }
 
-    // Memperbarui detail kesehatan (Tanggal Lahir, Gender, Tinggi, Berat)
     fun updateHealthDetails(birthDate: String, gender: String, heightCm: String, weightKg: String) {
         val uid = _uiState.value.uid.ifBlank { authRepository.currentUid ?: "" }
         val heightInt = heightCm.toIntOrNull() ?: 175
@@ -316,7 +341,6 @@ class PulseViewModel(
         }
     }
 
-    // Memperbarui target kalori harian
     fun updateMoveGoal(calorieGoal: Int) {
         val uid = _uiState.value.uid
         _uiState.update { it.copy(dailyCalorieGoal = calorieGoal) }
@@ -327,7 +351,6 @@ class PulseViewModel(
         }
     }
 
-    // Memperbarui target langkah harian
     fun updateStepGoal(stepGoal: Int) {
         val uid = _uiState.value.uid
         _uiState.update { it.copy(dailyStepGoal = stepGoal) }
@@ -338,12 +361,10 @@ class PulseViewModel(
         }
     }
 
-    // Ganti Password via AuthRepository
     suspend fun updatePassword(currentPass: String, newPass: String): Result<Unit> {
         return authRepository.updatePassword(currentPass, newPass)
     }
 
-    // Menambah catatan jurnal harian baru
     fun addJournalNote(content: String) {
         val uid = _uiState.value.uid
         if (uid.isBlank()) return
@@ -352,7 +373,6 @@ class PulseViewModel(
         }
     }
 
-    // Menghapus catatan jurnal harian dari Firestore
     fun deleteJournalNote(id: String) {
         val uid = _uiState.value.uid
         if (uid.isBlank()) return
@@ -361,14 +381,12 @@ class PulseViewModel(
         }
     }
 
-    // Hapus Postingan Komunitas
     fun deleteCommunityPost(postId: String) {
         viewModelScope.launch {
             communityRepository.deleteCommunityPost(postId)
         }
     }
 
-    // Toggle Like Postingan Komunitas
     fun toggleLikePost(postId: String, isLiked: Boolean) {
         val uid = _uiState.value.uid.ifBlank { authRepository.currentUid ?: "" }
         if (uid.isBlank()) return
@@ -377,7 +395,6 @@ class PulseViewModel(
         }
     }
 
-    // Sign Out
     fun signOut() {
         authRepository.signOut()
         userCollectionJobs.forEach { it.cancel() }
@@ -385,9 +402,8 @@ class PulseViewModel(
         _uiState.value = UserProfileUiState()
     }
 
-    // Hitung streak hari berturut-turut
     private fun calculateStreak(activities: List<DailyActivity>): Int {
-        if (activities.isEmpty()) return 3 // Default fallback
+        if (activities.isEmpty()) return 3
         val activityMap = activities.associateBy { it.dateKey }
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val cal = Calendar.getInstance()
@@ -413,7 +429,6 @@ class PulseViewModel(
     }
 }
 
-// Factory untuk membuat PulseViewModel dengan Application context
 class PulseViewModelFactory(
     private val application: Application
 ) : ViewModelProvider.Factory {
