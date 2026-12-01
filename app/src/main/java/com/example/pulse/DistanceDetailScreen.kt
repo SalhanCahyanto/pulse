@@ -20,11 +20,20 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.ui.theme.*
 
 @Composable
-fun DistanceDetailScreen(navController: NavController) {
+fun DistanceDetailScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
     var selectedTab by remember { mutableStateOf("Week") }
 
     // Container utama layar dengan background gelap
@@ -131,7 +140,7 @@ fun DistanceDetailScreen(navController: NavController) {
             
             // UI Teks Nilai (Value) di bawah grafik
             Text(
-                text = "4.8 km",
+                text = "${uiState.todayDistanceKm} km",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White

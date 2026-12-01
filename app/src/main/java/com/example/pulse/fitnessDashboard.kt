@@ -12,8 +12,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -25,7 +29,13 @@ import com.example.pulse.ui.theme.*
 
 // Halaman Utama Dashboard Kebugaran
 @Composable
-fun FitnessDashboardScreen(navController: NavController) {
+fun FitnessDashboardScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
     // Container utama yang memungkinkan tumpukan elemen (overlay)
     Box(modifier = Modifier.fillMaxSize()) {
         // Scaffold memberikan struktur dasar layar termasuk Bottom Navigation
@@ -57,11 +67,15 @@ fun FitnessDashboardScreen(navController: NavController) {
                     .verticalScroll(rememberScrollState())
             ) {
                 Spacer(modifier = Modifier.height(32.dp))
-                HeaderSection()
+                HeaderSection(uiState = uiState)
                 Spacer(modifier = Modifier.height(32.dp))
-                CircularProgressSection(navController = navController)
+                CircularProgressSection(
+                    navController = navController,
+                    uiState = uiState,
+                    onSimulateStep = { viewModel.addSimulatedSteps(500) }
+                )
                 Spacer(modifier = Modifier.height(24.dp))
-                MetricsSection(navController = navController)
+                MetricsSection(navController = navController, uiState = uiState)
                 Spacer(modifier = Modifier.height(24.dp))
                 CommunitySection(navController = navController)
                 Spacer(modifier = Modifier.height(32.dp))
@@ -69,7 +83,7 @@ fun FitnessDashboardScreen(navController: NavController) {
         }
         
         // Komponen tombol streak melayang (floating) yang bisa digeser
-        DraggableStreakButton(streak = 3) {
+        DraggableStreakButton(streak = uiState.streakDays) {
             // Fungsi navigasi untuk pindah ke layar milestone streak saat tombol diklik
             navController.navigate("streak_milestone")
         }
@@ -78,7 +92,7 @@ fun FitnessDashboardScreen(navController: NavController) {
 
 // UI Bagian Header (Menampilkan tanggal, sapaan, dan ikon tema)
 @Composable
-fun HeaderSection() {
+fun HeaderSection(uiState: UserProfileUiState) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -86,7 +100,7 @@ fun HeaderSection() {
     ) {
         Column {
             Text(text = "Tuesday, 15 September", color = TextGray, fontSize = 14.sp)
-            Text(text = "Keep moving, Naip", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = DarkCard)
+            Text(text = "Keep moving, ${uiState.fullName}", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = DarkCard)
         }
 //        Icon(
 //            painter = painterResource(id = R.drawable.ic_moon),
@@ -99,7 +113,11 @@ fun HeaderSection() {
 
 // UI Bagian Progress Lingkaran (Langkah Harian)
 @Composable
-fun CircularProgressSection(navController: NavController) {
+fun CircularProgressSection(
+    navController: NavController,
+    uiState: UserProfileUiState,
+    onSimulateStep: () -> Unit = {}
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -123,33 +141,57 @@ fun CircularProgressSection(navController: NavController) {
             }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 // Menggambar lintasan progres langkah saat ini (hijau)
+                val currentSteps = uiState.todaySteps.toFloat()
+                val sweep = (currentSteps / uiState.dailyStepGoal.toFloat() * 360f).coerceIn(0f, 360f)
                 drawArc(
                     color = LimeGreen,
                     startAngle = -90f,
-                    sweepAngle = 223f,
+                    sweepAngle = sweep,
                     useCenter = false,
                     style = Stroke(width = 24.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = "6,245", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = DarkCard)
+                Text(
+                    text = String.format("%,d", uiState.todaySteps).replace(',', '.'),
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DarkCard
+                )
                 Text(text = "daily steps", fontSize = 16.sp, color = TextGray)
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier.background(ProgressTrack, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(text = "62% OF 10,000", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DarkCard)
+                    val percent = if (uiState.dailyStepGoal > 0) (uiState.todaySteps * 100 / uiState.dailyStepGoal) else 0
+                    Text(text = "$percent% OF ${String.format("%,d", uiState.dailyStepGoal).replace(',', '.')}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DarkCard)
                 }
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "3,755 steps to reach today's goal", color = TextGray, fontSize = 14.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val stepsToGoal = (uiState.dailyStepGoal - uiState.todaySteps).coerceAtLeast(0)
+            Text(text = "${String.format("%,d", stepsToGoal).replace(',', '.')} steps to reach today's goal", color = TextGray, fontSize = 14.sp)
+            Spacer(modifier = Modifier.width(8.dp))
+            // Tombol Simulasi (+500 langkah) untuk Presentasi/Demo
+            Box(
+                modifier = Modifier
+                    .background(LimeGreen, shape = CircleShape)
+                    .clip(CircleShape)
+                    .clickable { onSimulateStep() }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(text = "+500", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = DarkCard)
+            }
+        }
     }
 }
 
 // UI Bagian Metrik (Jarak dan Kalori)
 @Composable
-fun MetricsSection(navController: NavController) {
+fun MetricsSection(navController: NavController, uiState: UserProfileUiState) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         // Card untuk menampilkan Jarak Tempuh (Distance)
         Card(
@@ -169,7 +211,7 @@ fun MetricsSection(navController: NavController) {
                     Text("↗", fontWeight = FontWeight.Bold, color = DarkCard)
                 }
                 Column {
-                    Text("4.8 km", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = DarkCard)
+                    Text("${uiState.todayDistanceKm} km", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = DarkCard)
                     Text("Step Distance", fontSize = 14.sp, color = DarkCard.copy(alpha = 0.7f))
                 }
             }
@@ -193,7 +235,7 @@ fun MetricsSection(navController: NavController) {
                     Text("↗", fontWeight = FontWeight.Bold, color = DarkCard)
                 }
                 Column {
-                    Text("450 kcal", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = DarkCard)
+                    Text("${uiState.todayCaloriesKcal} kcal", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = DarkCard)
                     Text("Calories", fontSize = 14.sp, color = DarkCard.copy(alpha = 0.7f))
                 }
             }

@@ -23,13 +23,23 @@ import android.app.DatePickerDialog
 import androidx.compose.ui.platform.LocalContext
 import java.util.Calendar
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+
 @Composable
-fun EditHealthDetailsScreen(navController: NavController) {
-    // State untuk menyimpan data inputan form
-    var birthDate by remember { mutableStateOf("15 / 08 / 1995") }
-    var selectedSex by remember { mutableStateOf("Female") }
-    var height by remember { mutableStateOf("172") }
-    var weight by remember { mutableStateOf("65") }
+fun EditHealthDetailsScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
+    // State untuk menyimpan data inputan form (diinisialisasi dari ViewModel)
+    var birthDate by remember(uiState.birthDate) { mutableStateOf(uiState.birthDate) }
+    var selectedSex by remember(uiState.gender) { mutableStateOf(uiState.gender) }
+    var height by remember(uiState.heightCm) { mutableStateOf(uiState.heightCm) }
+    var weight by remember(uiState.weightKg) { mutableStateOf(uiState.weightKg) }
 
     // Mendapatkan context untuk menampilkan DatePickerDialog
     val context = LocalContext.current
@@ -330,8 +340,16 @@ fun EditHealthDetailsScreen(navController: NavController) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .background(LimeGreen)
-                // Fungsi navigasi untuk kembali ke halaman profile saat diklik
-                .clickable { navController.popBackStack() }
+                // Fungsi navigasi: Menyimpan detail data kesehatan ke ViewModel dan kembali ke halaman profil
+                .clickable {
+                    viewModel.updateHealthDetails(
+                        birthDate = birthDate,
+                        gender = selectedSex,
+                        heightCm = height,
+                        weightKg = weight
+                    )
+                    navController.popBackStack()
+                }
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {

@@ -1,5 +1,17 @@
 package com.example.pulse
 
+import android.app.TimePickerDialog
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,19 +35,80 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.example.pulse.data.worker.DailyReminderWorker
 import com.example.pulse.ui.theme.*
+import com.example.pulse.util.NotificationHelper
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditProfileScreen(navController: NavController) {
+fun EditProfileScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
     // State lokal untuk menyimpan data inputan form
-    var fullName by remember { mutableStateOf("Naip") }
-    var email by remember { mutableStateOf("naip@sora.io") }
-    
+    var fullName by remember(uiState.fullName) { mutableStateOf(uiState.fullName) }
+    var email by remember(uiState.email) { mutableStateOf(uiState.email) }
+
+    // State Dialog Change Password
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var oldPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var isChangingPassword by remember { mutableStateOf(false) }
+
+    // State Dialog Pengaturan Notifikasi & WorkManager
+    var showNotificationDialog by remember { mutableStateOf(false) }
+    var isReminderEnabled by remember { mutableStateOf(true) }
+    var reminderHour by remember { mutableIntStateOf(18) }
+    var reminderMinute by remember { mutableIntStateOf(30) }
+
+    // Photo Picker Launcher
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.updatePhotoUri(uri.toString())
+            Toast.makeText(context, "Foto profil berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // TimePickerDialog Asli Android
+    val timePickerDialog = remember {
+        TimePickerDialog(
+            context,
+            { _, h, m ->
+                reminderHour = h
+                reminderMinute = m
+                scheduleDailyReminder(context, isReminderEnabled, h, m)
+            },
+            reminderHour,
+            reminderMinute,
+            true
+        )
+    }
+
     // State untuk scroll layar
     val scrollState = rememberScrollState()
 
@@ -50,7 +123,7 @@ fun EditProfileScreen(navController: NavController) {
             .padding(top = 24.dp, bottom = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // UI Bagian Header (Judul Halaman)
+        // UI Bagian Header
         Text(
             text = "Edit Profile",
             style = MaterialTheme.typography.titleLarge,
@@ -60,7 +133,7 @@ fun EditProfileScreen(navController: NavController) {
         
         Spacer(modifier = Modifier.height(32.dp))
         
-        // UI Bagian Foto Profil (Profile Picture Section)
+        // UI Bagian Foto Profil
         Box(
             modifier = Modifier.size(100.dp)
         ) {
@@ -68,8 +141,14 @@ fun EditProfileScreen(navController: NavController) {
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Gray.copy(alpha = 0.3f), CircleShape)
-                    .clip(CircleShape)
-            )
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                UriProfileImage(
+                    uriString = uiState.photoUri,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             
             Box(
                 modifier = Modifier
@@ -78,7 +157,11 @@ fun EditProfileScreen(navController: NavController) {
                     .background(LimeGreen, CircleShape)
                     .border(3.dp, LightBackground, CircleShape)
                     .clip(CircleShape)
-                    .clickable { /* Handle photo click */ },
+                    .clickable {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -92,12 +175,11 @@ fun EditProfileScreen(navController: NavController) {
         
         Spacer(modifier = Modifier.height(48.dp))
         
-        // UI Form Input Data Pengguna (Typable Input Fields)
+        // UI Form Input Data Pengguna
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start
         ) {
-            // Kotak Input Nama Lengkap
             Text(
                 text = "FULL NAME",
                 style = MaterialTheme.typography.labelMedium,
@@ -135,7 +217,6 @@ fun EditProfileScreen(navController: NavController) {
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Kotak Input Alamat Email
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start
@@ -196,11 +277,10 @@ fun EditProfileScreen(navController: NavController) {
                     .background(DarkCard, shape = RoundedCornerShape(16.dp))
                     .padding(horizontal = 16.dp)
             ) {
-                // Tombol Pilihan Ganti Password
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { /* TODO: Logika aksi untuk ganti password */ }
+                        .clickable { showChangePasswordDialog = true }
                         .padding(vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -228,11 +308,10 @@ fun EditProfileScreen(navController: NavController) {
                 
                 HorizontalDivider(color = Color.DarkGray.copy(alpha = 0.5f))
                 
-                // Tombol Pilihan Pengaturan Notifikasi
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { /* TODO: Logika aksi pengaturan notifikasi */ }
+                        .clickable { showNotificationDialog = true }
                         .padding(vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -259,18 +338,191 @@ fun EditProfileScreen(navController: NavController) {
                 }
             }
         }
+
+        // Dialog Ganti Password
+        if (showChangePasswordDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!isChangingPassword) {
+                        showChangePasswordDialog = false
+                        oldPassword = ""
+                        newPassword = ""
+                    }
+                },
+                title = {
+                    Text("Ubah Password", fontWeight = FontWeight.Bold, color = DarkCard)
+                },
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("Masukkan password lama dan password baru Anda:", fontSize = 14.sp, color = TextGray)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        OutlinedTextField(
+                            value = oldPassword,
+                            onValueChange = { oldPassword = it },
+                            label = { Text("Password Lama") },
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it },
+                            label = { Text("Password Baru") },
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (oldPassword.isBlank() || newPassword.length < 6) {
+                                Toast.makeText(context, "Password baru minimal 6 karakter", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isChangingPassword = true
+                            coroutineScope.launch {
+                                val result = viewModel.updatePassword(oldPassword, newPassword)
+                                isChangingPassword = false
+                                result.onSuccess {
+                                    Toast.makeText(context, "Password berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+                                    showChangePasswordDialog = false
+                                    oldPassword = ""
+                                    newPassword = ""
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Gagal memperbarui password", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard),
+                        enabled = !isChangingPassword
+                    ) {
+                        if (isChangingPassword) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DarkCard, strokeWidth = 2.dp)
+                        } else {
+                            Text("Simpan", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showChangePasswordDialog = false
+                            oldPassword = ""
+                            newPassword = ""
+                        },
+                        enabled = !isChangingPassword
+                    ) {
+                        Text("Batal", color = TextGray)
+                    }
+                },
+                containerColor = LightBackground
+            )
+        }
+
+        // Dialog Pengaturan Pengingat Olahraga Harian
+        if (showNotificationDialog) {
+            ModalBottomSheet(
+                onDismissRequest = { showNotificationDialog = false },
+                containerColor = LightBackground
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                        .navigationBarsPadding()
+                ) {
+                    Text(
+                        text = "Pengingat Olahraga Harian",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkCard
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Aktifkan Pengingat Harian", fontWeight = FontWeight.Medium, color = DarkCard)
+                        Switch(
+                            checked = isReminderEnabled,
+                            onCheckedChange = {
+                                isReminderEnabled = it
+                                scheduleDailyReminder(context, it, reminderHour, reminderMinute)
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = DarkCard, checkedTrackColor = LimeGreen)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF3F4F6), RoundedCornerShape(16.dp))
+                            .clickable { timePickerDialog.show() }
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Waktu Pengingat", style = MaterialTheme.typography.labelMedium, color = TextGray)
+                            val timeFormatted = String.format("%02d:%02d WIB", reminderHour, reminderMinute)
+                            Text(timeFormatted, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = DarkCard)
+                        }
+                        Text("Ubah Jam", color = LimeGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            NotificationHelper.showInstantNotification(
+                                context = context,
+                                title = "SORA - Pengingat Olahraga 🏃‍♂️",
+                                message = "Semangat! Mari bakar kalori dan capai target langkahmu hari ini! 🔥"
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(25.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
+                    ) {
+                        Icon(painterResource(id = R.drawable.ic_bell), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Tes Notifikasi Sekarang", fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Button(
+                        onClick = { showNotificationDialog = false },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard),
+                        shape = RoundedCornerShape(25.dp)
+                    ) {
+                        Text("Simpan Pengaturan WorkManager", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
         
         Spacer(modifier = Modifier.height(48.dp))
 
-        // UI Bagian Tombol Aksi Bawah (Footer Buttons)
-        // Tombol Simpan Perubahan (Save Changes)
+        // Tombol Simpan Perubahan
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .background(LimeGreen)
-                // Fungsi navigasi: Kembali ke halaman profil
-                .clickable { navController.popBackStack() }
+                .clickable {
+                    viewModel.updateProfile(fullName, email)
+                    Toast.makeText(context, "Profil berhasil diperbarui", Toast.LENGTH_SHORT).show()
+                    navController.popBackStack()
+                }
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -284,13 +536,18 @@ fun EditProfileScreen(navController: NavController) {
         
         Spacer(modifier = Modifier.height(16.dp))
         
-        // Tombol Keluar Akun (Log Out)
+        // Tombol Keluar Akun
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .border(2.dp, Color(0xFFE53935), RoundedCornerShape(50))
-                .clickable { /* TODO: Logika aksi untuk keluar akun/Log Out */ }
+                .clickable {
+                    viewModel.signOut()
+                    navController.navigate("sign_in") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -302,4 +559,76 @@ fun EditProfileScreen(navController: NavController) {
             )
         }
     }
+}
+
+@Composable
+fun UriProfileImage(
+    uriString: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val bitmap = remember(uriString) {
+        if (uriString.isBlank()) null
+        else {
+            try {
+                val uri = Uri.parse(uriString)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val source = ImageDecoder.createSource(context.contentResolver, uri)
+                    ImageDecoder.decodeBitmap(source)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "Profile Photo",
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Default.Person,
+            contentDescription = "Default Profile",
+            tint = DarkCard,
+            modifier = Modifier.size(48.dp)
+        )
+    }
+}
+
+// Fungsi Penjadwalan WorkManager Pengingat Olahraga Harian
+fun scheduleDailyReminder(context: Context, enabled: Boolean, hour: Int, minute: Int) {
+    val workManager = WorkManager.getInstance(context)
+    if (!enabled) {
+        workManager.cancelUniqueWork("sora_daily_reminder")
+        return
+    }
+
+    val now = Calendar.getInstance()
+    val target = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, hour)
+        set(Calendar.MINUTE, minute)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    if (target.before(now)) {
+        target.add(Calendar.DAY_OF_YEAR, 1)
+    }
+
+    val initialDelay = target.timeInMillis - now.timeInMillis
+    val workRequest = PeriodicWorkRequestBuilder<DailyReminderWorker>(24, TimeUnit.HOURS)
+        .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
+        .build()
+
+    workManager.enqueueUniquePeriodicWork(
+        "sora_daily_reminder",
+        ExistingPeriodicWorkPolicy.UPDATE,
+        workRequest
+    )
 }

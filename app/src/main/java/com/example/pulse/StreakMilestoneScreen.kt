@@ -35,6 +35,9 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.tooling.preview.Preview
@@ -43,7 +46,7 @@ import androidx.compose.ui.tooling.preview.Preview
 @Composable
 fun StreakMilestoneScreen(
     navController: NavController? = null,
-    streak: Int = 3,
+    viewModel: PulseViewModel = viewModel(),
     // Default aksi tombol kembali (kembali ke halaman Home)
     onBackClick: () -> Unit = {
         navController?.navigate("home") {
@@ -52,6 +55,8 @@ fun StreakMilestoneScreen(
         }
     }
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    val streak = uiState.streakDays
 
     // Mendapatkan context untuk aksi Intent berbagi (Share)
     val context = LocalContext.current

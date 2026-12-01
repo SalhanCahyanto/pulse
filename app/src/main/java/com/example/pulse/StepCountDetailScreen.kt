@@ -19,12 +19,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.ui.theme.*
 
 // Layar Detail Langkah (Step Count)
 @Composable
-fun StepCountDetailScreen(navController: NavController) {
+fun StepCountDetailScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
     // State untuk menyimpan status tab yang sedang dipilih (Day, Week, Month, Year)
     var selectedTab by remember { mutableStateOf("Week") }
 
@@ -99,10 +108,11 @@ fun StepCountDetailScreen(navController: NavController) {
                         style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
                     )
                     // Menggambar lintasan progress langkah saat ini (hijau)
+                    val sweep = (uiState.todaySteps.toFloat() / uiState.dailyStepGoal.toFloat() * 270f).coerceIn(0f, 270f)
                     drawArc(
                         color = LimeGreen,
                         startAngle = 135f,
-                        sweepAngle = 200f, // Approx 7500 / 10000
+                        sweepAngle = sweep,
                         useCenter = false,
                         style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
                     )
@@ -120,7 +130,7 @@ fun StepCountDetailScreen(navController: NavController) {
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "7,500",
+                        text = String.format("%,d", uiState.todaySteps).replace(',', '.'),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -143,7 +153,7 @@ fun StepCountDetailScreen(navController: NavController) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "10,000",
+                text = String.format("%,d", uiState.dailyStepGoal).replace(',', '.'),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
@@ -233,8 +243,8 @@ fun StepCountDetailScreen(navController: NavController) {
                     StepStatItem(
                         iconRes = R.drawable.ic_arrow_up,
                         label = "DISTANCE",
-                        value = "5,8 km",
-                        subtitle = "Avg 6.2 km"
+                        value = "${uiState.todayDistanceKm} km",
+                        subtitle = "Calculated"
                     )
                     VerticalDivider(
                         modifier = Modifier.height(48.dp),
@@ -243,8 +253,8 @@ fun StepCountDetailScreen(navController: NavController) {
                     StepStatItem(
                         iconRes = R.drawable.ic_clock,
                         label = "ACTIVE TIME",
-                        value = "48 mins",
-                        subtitle = "Goal: 60 mins"
+                        value = "${uiState.todayActiveMinutes} mins",
+                        subtitle = "Recorded"
                     )
                     VerticalDivider(
                         modifier = Modifier.height(48.dp),
@@ -253,7 +263,7 @@ fun StepCountDetailScreen(navController: NavController) {
                     StepStatItem(
                         iconRes = R.drawable.ic_fire,
                         label = "CALORIES",
-                        value = "320 kcal",
+                        value = "${uiState.todayCaloriesKcal} kcal",
                         subtitle = "Burned today"
                     )
                 }

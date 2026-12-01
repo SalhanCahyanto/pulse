@@ -1,0 +1,122 @@
+package com.example.pulse.data.repository
+
+import com.example.pulse.data.model.CommunityPost
+import com.example.pulse.data.model.PostComment
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+
+class CommunityRepository(
+    private val firestore: FirebaseFirestore = FirestoreProvider.db
+) {
+
+    fun getCommunityPostsFlow(): Flow<List<CommunityPost>> = callbackFlow {
+        val query = firestore.collection("community_posts")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+
+        val listener = query.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                val posts = snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(CommunityPost::class.java)?.copy(id = doc.id)
+                }
+                trySend(posts)
+            } else {
+                trySend(emptyList())
+            }
+        }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun createCommunityPost(post: CommunityPost): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val docRef = firestore.collection("community_posts").document()
+            val postWithId = post.copy(id = docRef.id)
+            docRef.set(postWithId).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleLikePost(postId: String, uid: String, isLiked: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        if (postId.isBlank() || uid.isBlank()) return@withContext Result.failure(Exception("PostId dan UID tidak boleh kosong"))
+        try {
+            val postRef = firestore.collection("community_posts").document(postId)
+            if (isLiked) {
+                postRef.update("likedBy", FieldValue.arrayUnion(uid)).await()
+            } else {
+                postRef.update("likedBy", FieldValue.arrayRemove(uid)).await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCommunityPost(postId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext Result.failure(Exception("PostID wajib diisi"))
+        try {
+            firestore.collection("community_posts").document(postId).delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun getCommentsFlow(postId: String): Flow<List<PostComment>> = callbackFlow {
+        if (postId.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val query = firestore.collection("community_posts").document(postId)
+            .collection("comments")
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+
+        val listener = query.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                val comments = snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(PostComment::class.java)?.copy(id = doc.id)
+                }
+                trySend(comments)
+            } else {
+                trySend(emptyList())
+            }
+        }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun addComment(postId: String, comment: PostComment): Result<Unit> = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext Result.failure(Exception("PostID wajib diisi"))
+        try {
+            val postRef = firestore.collection("community_posts").document(postId)
+            val commentRef = postRef.collection("comments").document()
+            val commentWithId = comment.copy(id = commentRef.id)
+            
+            firestore.runTransaction { transaction ->
+                val postSnap = transaction.get(postRef)
+                val currentCount = postSnap.getLong("commentsCount") ?: 0L
+                transaction.set(commentRef, commentWithId)
+                transaction.update(postRef, "commentsCount", currentCount + 1)
+            }.await()
+            
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package com.example.pulse
 
 import android.app.DatePickerDialog
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LimeGreen
@@ -33,15 +35,17 @@ import java.util.Calendar
 
 // Halaman Utama untuk input Data Personal (Onboarding)
 @Composable
-fun PersonalDataScreen(navController: NavController) {
-    // Mendapatkan context untuk keperluan dialog
+fun PersonalDataScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
     val context = LocalContext.current
     val calendar = Calendar.getInstance()
     
     // State lokal untuk menyimpan input data pengguna
-    var dateOfBirth by remember { mutableStateOf("Date of Birth") }
-    var height by remember { mutableStateOf("") }
-    var weight by remember { mutableStateOf("") }
+    var dateOfBirth by remember { mutableStateOf("18 / 05 / 1996") }
+    var height by remember { mutableStateOf("175") }
+    var weight by remember { mutableStateOf("62") }
     var gender by remember { mutableStateOf("Male") }
 
     // Inisialisasi DatePickerDialog untuk memilih tanggal lahir
@@ -63,9 +67,7 @@ fun PersonalDataScreen(navController: NavController) {
             .fillMaxSize()
             .background(Color(0xFFFAFAFA))
     ) {
-        // 1. Lapisan Latar Belakang Dekoratif (Background Decorative Layer)
-        
-        // Lingkaran Hijau di Kanan Atas
+        // 1. Lapisan Latar Belakang Dekoratif
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -74,7 +76,6 @@ fun PersonalDataScreen(navController: NavController) {
                 .background(LimeGreen, shape = CircleShape)
         )
         
-        // Bentuk Kapsul Abu-abu di Kanan Tengah
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -85,7 +86,6 @@ fun PersonalDataScreen(navController: NavController) {
                 .background(Color(0xFFF0F0F0), shape = RoundedCornerShape(50))
         )
 
-        // Bentuk Kapsul Hijau di Kiri Tengah
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -96,7 +96,7 @@ fun PersonalDataScreen(navController: NavController) {
                 .background(LimeGreen.copy(alpha = 0.5f), shape = RoundedCornerShape(50))
         )
 
-        // 2. Lapisan Konten Utama di Depan (Bisa di-scroll vertikal)
+        // 2. Lapisan Konten Utama di Depan
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -105,7 +105,7 @@ fun PersonalDataScreen(navController: NavController) {
                 .navigationBarsPadding()
                 .padding(24.dp)
         ) {
-            // UI Bagian Bar Atas (Teks SORA dan Badge PROFILE)
+            // UI Bagian Bar Atas
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -143,7 +143,7 @@ fun PersonalDataScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(48.dp))
 
-            // UI Bagian Header (Judul dan Subteks)
+            // UI Bagian Header
             Column(
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -184,11 +184,11 @@ fun PersonalDataScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // UI Bagian Form Input Data (Tanggal Lahir, Tinggi, Berat, Jenis Kelamin)
+            // UI Bagian Form Input Data
             Column(
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Form Input Tanggal Lahir (Menampilkan DatePicker saat diklik)
+                // Form Input Tanggal Lahir
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -216,7 +216,7 @@ fun PersonalDataScreen(navController: NavController) {
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // UI Form Input Tinggi & Berat Badan (Side-by-side / Sejajar)
+                // Form Input Tinggi & Berat Badan
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -266,7 +266,7 @@ fun PersonalDataScreen(navController: NavController) {
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Form Input Jenis Kelamin (Toggles)
+                // Form Input Jenis Kelamin
                 Text(
                     text = "GENDER",
                     style = MaterialTheme.typography.labelMedium,
@@ -278,7 +278,6 @@ fun PersonalDataScreen(navController: NavController) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Status cek apakah Male atau Female sedang dipilih
                     val isMale = gender == "Male"
                     val isFemale = gender == "Female"
 
@@ -356,17 +355,28 @@ fun PersonalDataScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(48.dp))
 
-            // UI Tombol Lanjutkan (Continue Button)
+            // UI Tombol Lanjutkan
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
                     .background(LimeGreen, shape = RoundedCornerShape(32.dp))
                     .clip(RoundedCornerShape(32.dp))
-                    // Fungsi navigasi: Berpindah ke halaman utama (home) dan menghapus riwayat sebelumnya
                     .clickable { 
+                        val heightVal = height.toIntOrNull()
+                        val weightVal = weight.toDoubleOrNull()
+                        if (heightVal == null || heightVal <= 0) {
+                            Toast.makeText(context, "Masukkan tinggi badan yang valid (> 0 cm)", Toast.LENGTH_SHORT).show()
+                            return@clickable
+                        }
+                        if (weightVal == null || weightVal <= 0.0) {
+                            Toast.makeText(context, "Masukkan berat badan yang valid (> 0 kg)", Toast.LENGTH_SHORT).show()
+                            return@clickable
+                        }
+
+                        viewModel.updateHealthDetails(dateOfBirth, gender, height, weight)
                         navController.navigate("home") { 
-                            popUpTo(0) 
+                            popUpTo(0) { inclusive = true }
                         } 
                     }
                     .padding(horizontal = 24.dp),

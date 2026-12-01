@@ -11,6 +11,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,7 +26,13 @@ import androidx.navigation.NavController
 import com.example.pulse.ui.theme.*
 
 @Composable
-fun CaloriesDetailScreen(navController: NavController) {
+fun CaloriesDetailScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
     // State untuk melacak tab yang aktif: "Day", "Week", "Month", "Year"
     var selectedTab by remember { mutableStateOf("Week") }
 
@@ -109,14 +118,14 @@ fun CaloriesDetailScreen(navController: NavController) {
 
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "450",
+                        text = "${uiState.todayCaloriesKcal}",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "/ 600 kcal",
+                        text = "/ ${uiState.dailyCalorieGoal} kcal",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextGray,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -200,10 +209,14 @@ fun CaloriesDetailScreen(navController: NavController) {
                     horizontalArrangement = Arrangement.SpaceAround,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val hours = uiState.todayActiveMinutes / 60
+                    val mins = uiState.todayActiveMinutes % 60
+                    val activeTimeStr = String.format("%02d:%02d", hours, mins)
+
                     BottomMetricItem(
                         iconRes = R.drawable.ic_clock,
                         label = "BURNING TIME",
-                        value = "04:20"
+                        value = activeTimeStr
                     )
                     VerticalDivider(
                         modifier = Modifier.height(32.dp),
@@ -212,7 +225,7 @@ fun CaloriesDetailScreen(navController: NavController) {
                     BottomMetricItem(
                         iconRes = R.drawable.ic_chart_line,
                         label = "ACTIVE KCAL",
-                        value = "580 kcal"
+                        value = "${uiState.todayCaloriesKcal} kcal"
                     )
                     VerticalDivider(
                         modifier = Modifier.height(32.dp),
@@ -221,7 +234,7 @@ fun CaloriesDetailScreen(navController: NavController) {
                     BottomMetricItem(
                         iconRes = R.drawable.ic_fire,
                         label = "RESTING KCAL",
-                        value = "290 kcal"
+                        value = "${uiState.restingCaloriesKcal} kcal"
                     )
                 }
             }

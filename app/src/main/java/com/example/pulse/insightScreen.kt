@@ -11,7 +11,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,10 +29,34 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pulse.data.model.JournalNote
 import com.example.pulse.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InsightScreen(navController: NavController) {
+fun InsightScreen(
+    navController: NavController,
+    viewModel: PulseViewModel = viewModel()
+) {
+    // Mengamati StateFlow dari PulseViewModel
+    val uiState by viewModel.uiState.collectAsState()
+
+    // State untuk kontrol ModalBottomSheet catatan harian
+    var showBottomSheet by remember { mutableStateOf(false) }
+    var newNoteText by remember { mutableStateOf("") }
+
+    // Hitung jumlah kata secara otomatis saat pengguna mengetik
+    val wordCount = remember(newNoteText) {
+        if (newNoteText.isBlank()) 0
+        else newNoteText.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }.size
+    }
+
+    // State untuk konfirmasi dialog hapus catatan
+    var showDeleteDialogForId by remember { mutableStateOf<String?>(null) }
 
     // Container utama untuk layar Insight
     Box(
@@ -59,9 +85,101 @@ fun InsightScreen(navController: NavController) {
         ) {
             InsightHeaderSection()
             Spacer(modifier = Modifier.height(8.dp))
-            InsightCatatanHarianCard()
+            InsightCatatanHarianCard(
+                latestNote = uiState.journalNotes.firstOrNull(),
+                onAddNoteClick = { showBottomSheet = true },
+                onDeleteNoteClick = { noteId -> showDeleteDialogForId = noteId }
+            )
             InsightQuoteCard()
             InsightBioRhythmCard()
+        }
+
+        // Dialog Konfirmasi Hapus Catatan dari Room Database
+        if (showDeleteDialogForId != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteDialogForId = null },
+                title = { Text("Hapus Catatan Harian", fontWeight = FontWeight.Bold, color = DarkCard) },
+                text = { Text("Apakah Anda yakin ingin menghapus catatan harian ini secara permanen dari Room Database?", color = DarkCard) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.deleteJournalNote(showDeleteDialogForId!!)
+                            showDeleteDialogForId = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935), contentColor = Color.White)
+                    ) {
+                        Text("Hapus Permanen")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteDialogForId = null }) {
+                        Text("Batal", color = TextGray)
+                    }
+                },
+                containerColor = LightBackground
+            )
+        }
+
+        // ModalBottomSheet interaktif untuk menambah/mengedit catatan harian
+        if (showBottomSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showBottomSheet = false },
+                containerColor = LightBackground
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                        .navigationBarsPadding()
+                ) {
+                    Text(
+                        text = "Tambah Catatan Harian",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkCard
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = newNoteText,
+                        onValueChange = { newNoteText = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        placeholder = { Text("Tulis refleksi atau kondisi fisikmu hari ini...", color = TextGray) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = LimeGreen,
+                            unfocusedBorderColor = Color.LightGray
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$wordCount kata terdeteksi",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextGray,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Button(
+                            onClick = {
+                                if (newNoteText.isNotBlank()) {
+                                    viewModel.addJournalNote(newNoteText)
+                                    newNoteText = ""
+                                    showBottomSheet = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text("Simpan ke Room", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
 
         // Komponen Navigasi Bawah Melayang (Floating Bottom Nav) khusus layar Insight
@@ -108,11 +226,22 @@ fun InsightHeaderSection() {
 
 // Card Konten: Daftar Catatan Harian Pengguna
 @Composable
-fun InsightCatatanHarianCard() {
+fun InsightCatatanHarianCard(
+    latestNote: JournalNote? = null,
+    onAddNoteClick: () -> Unit = {},
+    onDeleteNoteClick: (String) -> Unit = {}
+) {
+    val formattedTime = remember(latestNote) {
+        if (latestNote != null) {
+            SimpleDateFormat("EEE, hh:mm a", Locale.getDefault()).format(Date(latestNote.updatedAt))
+        } else "Today, 08:30 AM"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(LimeGreen, shape = RoundedCornerShape(24.dp))
+            .clickable { onAddNoteClick() }
             .padding(20.dp)
     ) {
         Column(
@@ -138,12 +267,35 @@ fun InsightCatatanHarianCard() {
                         color = DarkCard
                     )
                 }
-                Text(
-                    text = "Today, 08:30 AM",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = DarkCard,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = formattedTime,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DarkCard,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_pencil_line),
+                        contentDescription = "Edit Note",
+                        tint = DarkCard,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    if (latestNote != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        // Tombol Hapus Catatan dari Room Database (CRUD Delete)
+                        IconButton(
+                            onClick = { onDeleteNoteClick(latestNote.id) },
+                            modifier = Modifier.size(20.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete Note",
+                                tint = Color(0xFFD32F2F)
+                            )
+                        }
+                    }
+                }
             }
 
             Box(
@@ -153,7 +305,7 @@ fun InsightCatatanHarianCard() {
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "Felt strong during morning cardio today. |\nResting heart rate is down to 58 bpm.\nReady to scale up strength training...",
+                    text = latestNote?.content ?: "Felt strong during morning cardio today. |\nResting heart rate is down to 58 bpm.\nReady to scale up strength training...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = DarkCard,
                     lineHeight = 22.sp
@@ -166,13 +318,13 @@ fun InsightCatatanHarianCard() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "24 words recorded",
+                    text = "${latestNote?.wordCount ?: 24} words recorded",
                     style = MaterialTheme.typography.bodySmall,
                     color = DarkCard
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Saved automatically",
+                        text = "Saved to Room",
                         style = MaterialTheme.typography.bodySmall,
                         color = DarkCard,
                         fontWeight = FontWeight.Bold
