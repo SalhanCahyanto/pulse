@@ -1,5 +1,6 @@
 package com.example.pulse.data.sensor
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -10,6 +11,11 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.pulse.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 // Foreground Service untuk pemantauan langkah kontinu di background
 class StepTrackingService : Service() {
@@ -18,6 +24,9 @@ class StepTrackingService : Service() {
     private val CHANNEL_ID = "step_tracker_channel"
     private val NOTIFICATION_ID = 1001
 
+    private val serviceJob = Job()
+    private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
+
     override fun onCreate() {
         super.onCreate()
         stepSensorManager = StepSensorManager(this)
@@ -25,8 +34,9 @@ class StepTrackingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = createNotification(0)
-        
+        val initialSteps = stepSensorManager.loadTodaySteps()
+        val notification = createNotification(initialSteps)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
@@ -38,11 +48,25 @@ class StepTrackingService : Service() {
         }
 
         stepSensorManager.startListening()
+
+        serviceScope.launch {
+            stepSensorManager.stepCountState.collectLatest { steps ->
+                updateNotification(steps)
+            }
+        }
+
         return START_STICKY
+    }
+
+    private fun updateNotification(steps: Int) {
+        val distKm = FitnessCalculator.calculateDistanceKm(steps, 175.0, "Male")
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(NOTIFICATION_ID, createNotification(steps, distKm))
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        serviceJob.cancel()
         stepSensorManager.stopListening()
     }
 
@@ -62,13 +86,29 @@ class StepTrackingService : Service() {
         }
     }
 
-    private fun createNotification(steps: Int): android.app.Notification {
+    private fun createNotification(steps: Int, distanceKm: Double = 0.0): Notification {
+        val distFormatted = String.format("%.2f km", distanceKm)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("SORA - Step Tracker")
-            .setContentText("Langkah hari ini: $steps")
+            .setContentTitle("SORA - Step Tracker 🏃‍♂️")
+            .setContentText("Langkah hari ini: %,d langkah • %s".format(steps, distFormatted))
             .setSmallIcon(R.drawable.ic_footprints)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+    }
+
+    companion object {
+        fun startService(context: Context) {
+            try {
+                val intent = Intent(context, StepTrackingService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Ignore if permission not granted
+            }
+        }
     }
 }

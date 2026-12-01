@@ -3,43 +3,51 @@ package com.example.pulse.data.sensor
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // Kelas Utilitas Kalkulator Kesehatan Real-time untuk menghitung jarak, kalori, dan BMR
 object FitnessCalculator {
 
     // Menghitung panjang langkah (stride length) dalam centimeter berdasarkan tinggi dan gender
     fun calculateStrideLengthCm(heightCm: Double, gender: String): Double {
+        val safeHeight = if (heightCm <= 0) 175.0 else heightCm
         val multiplier = if (gender.equals("Female", ignoreCase = true)) 0.413 else 0.415
-        return heightCm * multiplier
+        return safeHeight * multiplier
     }
 
-    // Menghitung Jarak Tempuh (km) secara realistis dari jumlah langkah
+    // Menghitung Jarak Tempuh (km) secara realistis dari jumlah langkah (dibulatkan 2 desimal)
     fun calculateDistanceKm(steps: Int, heightCm: Double, gender: String): Double {
+        if (steps <= 0 || heightCm <= 0) return 0.0
         val strideCm = calculateStrideLengthCm(heightCm, gender)
         val distanceKm = (steps * strideCm) / 100000.0
-        return (Math.round(distanceKm * 100.0) / 100.0)
+        return Math.round(distanceKm * 100.0) / 100.0
     }
 
-    // Menghitung Kalori Aktif Terbakar (Active Kcal) berdasarkan berat badan dan langkah
-    fun calculateActiveCalories(steps: Int, weightKg: Double): Int {
-        val weightFactor = weightKg / 70.0
-        val calories = steps * 0.04 * weightFactor
-        return calories.toInt()
+    // Menghitung Kalori Aktif Terbakar (Active Kcal) berdasarkan jarak tempuh & berat badan
+    fun calculateActiveCalories(steps: Int, weightKg: Double, heightCm: Double = 175.0, gender: String = "Male"): Int {
+        if (steps <= 0 || weightKg <= 0) return 0
+        val distanceKm = calculateDistanceKm(steps, heightCm, gender)
+        return (distanceKm * weightKg * 0.75).roundToInt().coerceAtLeast(0)
     }
 
-    // Menghitung BMR / Resting Calories menggunakan rumus Mifflin-St Jeor
+    // Menghitung BMR / Resting Calories menggunakan rumus Mifflin-St Jeor (aman dari input <= 0)
     fun calculateRestingCalories(weightKg: Double, heightCm: Double, age: Int, gender: String): Int {
+        val safeWeight = if (weightKg <= 0) 62.0 else weightKg
+        val safeHeight = if (heightCm <= 0) 175.0 else heightCm
+        val safeAge = if (age <= 0) 28 else age
         val isFemale = gender.equals("Female", ignoreCase = true)
-        val bmr = (10 * weightKg) + (6.25 * heightCm) - (5 * age) + if (isFemale) -161 else 5
+
+        val bmr = (10 * safeWeight) + (6.25 * safeHeight) - (5 * safeAge) + if (isFemale) -161 else 5
         return bmr.toInt().coerceAtLeast(1200)
     }
 
-    // Menghitung estimasi menit aktif dari jumlah langkah
+    // Menghitung estimasi menit aktif dari jumlah langkah (110 langkah/menit)
     fun calculateActiveMinutes(steps: Int): Int {
-        return (steps / 130).coerceAtLeast(0)
+        if (steps <= 0) return 0
+        return (steps / 110).coerceAtLeast(0)
     }
 
-    // Menghitung usia dari string tanggal lahir (Format: "18 May 1996" atau "15 / 08 / 1995")
+    // Menghitung usia dari string tanggal lahir
     fun calculateAge(birthDateString: String): Int {
         return try {
             val date = if (birthDateString.contains("/")) {
@@ -63,17 +71,17 @@ object FitnessCalculator {
                 }
                 age.coerceIn(10, 100)
             } else 28
-        } catch (e: Exception) {
-            28 // Default usia jika parsing gagal
+        } catch (_: Exception) {
+            28
         }
     }
 
     // Menghitung Indeks Massa Tubuh (BMI)
     fun calculateBmi(heightCm: Double, weightKg: Double): Double {
+        if (heightCm <= 0 || weightKg <= 0) return 22.0
         val heightM = heightCm / 100.0
-        if (heightM <= 0) return 22.0
         val bmi = weightKg / (heightM * heightM)
-        return (Math.round(bmi * 10.0) / 10.0)
+        return Math.round(bmi * 10.0) / 10.0
     }
 
     // Mendapatkan Kategori BMI
@@ -100,7 +108,7 @@ object FitnessCalculator {
     fun calculateUserXp(steps: Int, streakDays: Int): Int {
         val stepXp = steps / 10
         val streakXp = streakDays * 150
-        return (11000 + stepXp + streakXp)
+        return (11000 + stepXp + streakXp).coerceAtLeast(0)
     }
 
     // Menghitung Level Pengguna dari Total XP

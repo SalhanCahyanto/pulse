@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.pulse.data.model.CommunityPost
 import com.example.pulse.data.model.DailyActivity
 import com.example.pulse.data.model.JournalNote
-import com.example.pulse.data.model.UserProfile
 import com.example.pulse.data.repository.ActivityRepository
 import com.example.pulse.data.repository.AuthRepository
 import com.example.pulse.data.repository.CommunityRepository
@@ -39,21 +38,24 @@ data class UserProfileUiState(
     val weightKg: String = "62",
     val dailyStepGoal: Int = 10000,
     val dailyCalorieGoal: Int = 450,
-    val todaySteps: Int = 6245,
-    val todayDistanceKm: Double = 4.8,
-    val todayCaloriesKcal: Int = 450,
-    val todayActiveMinutes: Int = 48,
+    val todaySteps: Int = 0,
+    val todayDistanceKm: Double = 0.0,
+    val todayCaloriesKcal: Int = 0,
+    val todayActiveMinutes: Int = 0,
     val restingCaloriesKcal: Int = 1550,
     val bmi: Double = 20.2,
     val bmiCategory: String = "Normal (Ideal)",
-    val userXp: Int = 12624,
+    val userXp: Int = 11000,
     val userLevel: Int = 12,
     val streakDays: Int = 3,
     val hasTriggeredGoalNotificationToday: Boolean = false,
     val allActivities: List<DailyActivity> = emptyList(),
     val journalNotes: List<JournalNote> = emptyList(),
     val communityPosts: List<CommunityPost> = emptyList()
-)
+) {
+    val latestCommunityPost: CommunityPost?
+        get() = communityPosts.firstOrNull()
+}
 
 // ViewModel terpusat untuk mengelola state UI, sensor langkah, Firestore Repositories, & statistik real-time
 class PulseViewModel(
@@ -73,6 +75,12 @@ class PulseViewModel(
     private var userCollectionJobs: MutableList<Job> = mutableListOf()
 
     init {
+        // Load hari ini langkah dari SharedPreferences agar tidak 0 secara lokal
+        val initialTodaySteps = stepSensorManager.loadTodaySteps()
+        if (initialTodaySteps > 0) {
+            updateTodaySteps(initialTodaySteps)
+        }
+
         // Amati status autentikasi dan muat data pengguna dari Firestore
         val currentUid = authRepository.currentUid
         if (!currentUid.isNullOrBlank()) {
@@ -89,7 +97,7 @@ class PulseViewModel(
         // Mengamati Sensor Langkah Real-time
         viewModelScope.launch {
             stepSensorManager.stepCountState.collectLatest { stepsFromSensor ->
-                if (stepsFromSensor > 0) {
+                if (stepsFromSensor >= 0) {
                     updateTodaySteps(stepsFromSensor)
                 }
             }
@@ -180,26 +188,33 @@ class PulseViewModel(
         stepSensorManager.stopListening()
     }
 
-    // Mengubah jumlah langkah hari ini & menghitung ulang jarak, kalori, XP, serta menit aktif
+    // Mengubah jumlah langkah hari ini & menghitung ulang jarak, kalori, XP, menit aktif, & hourlySteps
     fun updateTodaySteps(steps: Int) {
         val height = _uiState.value.heightCm.toDoubleOrNull() ?: 175.0
         val weight = _uiState.value.weightKg.toDoubleOrNull() ?: 62.0
         val gender = _uiState.value.gender
 
         val distanceKm = FitnessCalculator.calculateDistanceKm(steps, height, gender)
-        val activeCalories = FitnessCalculator.calculateActiveCalories(steps, weight)
+        val activeCalories = FitnessCalculator.calculateActiveCalories(steps, weight, height, gender)
         val activeMinutes = FitnessCalculator.calculateActiveMinutes(steps)
         val xp = FitnessCalculator.calculateUserXp(steps, _uiState.value.streakDays)
         val level = FitnessCalculator.calculateUserLevel(xp)
 
         // Cek Pemicu Notifikasi Goal Achieved 100%
-        if (steps >= _uiState.value.dailyStepGoal && !_uiState.value.hasTriggeredGoalNotificationToday) {
+        if (steps >= _uiState.value.dailyStepGoal && !_uiState.value.hasTriggeredGoalNotificationToday && _uiState.value.dailyStepGoal > 0) {
             com.example.pulse.util.NotificationHelper.showGoalAchievedNotification(
                 context = getApplication(),
                 userName = _uiState.value.fullName,
                 goalType = "Langkah"
             )
         }
+
+        val currentHourKey = SimpleDateFormat("HH:00", Locale.getDefault()).format(Date())
+        val todayDate = getTodayDateString()
+
+        val existingTodayAct = _uiState.value.allActivities.find { it.dateKey == todayDate }
+        val updatedHourlySteps = (existingTodayAct?.hourlySteps ?: emptyMap()).toMutableMap()
+        updatedHourlySteps[currentHourKey] = steps
 
         _uiState.update { currentState ->
             currentState.copy(
@@ -209,21 +224,21 @@ class PulseViewModel(
                 todayActiveMinutes = activeMinutes,
                 userXp = xp,
                 userLevel = level,
-                hasTriggeredGoalNotificationToday = steps >= currentState.dailyStepGoal
+                hasTriggeredGoalNotificationToday = steps >= currentState.dailyStepGoal && currentState.dailyStepGoal > 0
             )
         }
 
         val uid = _uiState.value.uid
         if (uid.isNotBlank()) {
             viewModelScope.launch {
-                val todayDate = getTodayDateString()
                 val activity = DailyActivity(
                     dateKey = todayDate,
                     steps = steps,
                     distanceKm = distanceKm,
                     caloriesKcal = activeCalories,
                     restingKcal = _uiState.value.restingCaloriesKcal,
-                    activeMinutes = activeMinutes
+                    activeMinutes = activeMinutes,
+                    hourlySteps = updatedHourlySteps
                 )
                 activityRepository.saveDailyActivity(uid, activity)
             }
@@ -236,7 +251,7 @@ class PulseViewModel(
         val gender = _uiState.value.gender
 
         val distanceKm = FitnessCalculator.calculateDistanceKm(steps, height, gender)
-        val activeCalories = FitnessCalculator.calculateActiveCalories(steps, weight)
+        val activeCalories = FitnessCalculator.calculateActiveCalories(steps, weight, height, gender)
         val activeMinutes = FitnessCalculator.calculateActiveMinutes(steps)
 
         _uiState.update { currentState ->
@@ -248,9 +263,15 @@ class PulseViewModel(
         }
     }
 
-    // Mode Demo / Simulasi: Menambah +500 langkah secara instan untuk demo presentasi
+    // Mode Demo / Simulasi: Menambah +500 langkah secara instan
     fun addSimulatedSteps(additionalSteps: Int = 500) {
         val newSteps = stepSensorManager.addSimulatedSteps(additionalSteps)
+        updateTodaySteps(newSteps)
+    }
+
+    // Reset langkah simulasi untuk pengujian emulator
+    fun resetSimulatedSteps() {
+        val newSteps = stepSensorManager.resetSimulatedSteps()
         updateTodaySteps(newSteps)
     }
 

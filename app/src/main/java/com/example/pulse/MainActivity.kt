@@ -68,7 +68,9 @@ fun PulseAppNavigation() {
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { }
+    ) {
+        com.example.pulse.data.sensor.StepTrackingService.startService(context)
+    }
 
     LaunchedEffect(Unit) {
         if (permissionsToRequest.isNotEmpty()) {
@@ -77,7 +79,11 @@ fun PulseAppNavigation() {
             }
             if (needsRequest) {
                 permissionLauncher.launch(permissionsToRequest)
+            } else {
+                com.example.pulse.data.sensor.StepTrackingService.startService(context)
             }
+        } else {
+            com.example.pulse.data.sensor.StepTrackingService.startService(context)
         }
     }
 
