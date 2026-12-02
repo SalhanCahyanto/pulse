@@ -74,6 +74,21 @@ class UserRepository(
         }
     }
 
+    suspend fun setUserPresence(uid: String, isOnline: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
+        if (uid.isBlank()) return@withContext Result.failure(Exception("UID tidak boleh kosong"))
+        try {
+            val updates = mapOf<String, Any>(
+                "isOnline" to isOnline,
+                "lastActiveAt" to System.currentTimeMillis()
+            )
+            db.collection("users").document(uid).set(updates, SetOptions.merge()).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateHealthDetails(
         uid: String,
         birthDate: String,
@@ -109,7 +124,7 @@ class UserRepository(
         }
     }
 
-    suspend fun updateStepGoal(uid: String, stepGoal: Int): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun updateStepGoal(stepGoal: Int, uid: String): Result<Unit> = withContext(Dispatchers.IO) {
         val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (uid.isBlank()) return@withContext Result.failure(Exception("UID tidak boleh kosong"))
         try {

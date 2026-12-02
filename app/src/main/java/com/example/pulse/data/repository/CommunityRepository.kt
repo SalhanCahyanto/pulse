@@ -42,6 +42,26 @@ class CommunityRepository(
         awaitClose { listener.remove() }
     }
 
+    fun getOnlineUsersCountFlow(): Flow<Int> = callbackFlow {
+        if (firestore == null) {
+            trySend(1)
+            close()
+            return@callbackFlow
+        }
+        val query = firestore.collection("users")
+            .whereEqualTo("isOnline", true)
+
+        val listener = query.addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) {
+                trySend(1)
+                return@addSnapshotListener
+            }
+            val count = snapshot.documents.size.coerceAtLeast(1)
+            trySend(count)
+        }
+        awaitClose { listener.remove() }
+    }
+
     suspend fun getPostById(postId: String): CommunityPost? = withContext(Dispatchers.IO) {
         val db = firestore ?: return@withContext null
         if (postId.isBlank()) return@withContext null
@@ -76,13 +96,21 @@ class CommunityRepository(
         }
     }
 
-    suspend fun toggleLikePost(postId: String, uid: String, isLiked: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun toggleLikePost(postId: String, uid: String, isLiked: Boolean, likerName: String = ""): Result<Unit> = withContext(Dispatchers.IO) {
         val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (postId.isBlank() || uid.isBlank()) return@withContext Result.failure(Exception("PostId dan UID tidak boleh kosong"))
         try {
             val postRef = db.collection("community_posts").document(postId)
             if (isLiked) {
-                postRef.update("likedBy", FieldValue.arrayUnion(uid)).await()
+                val updates = mutableMapOf<String, Any>(
+                    "likedBy" to FieldValue.arrayUnion(uid),
+                    "lastLikerId" to uid,
+                    "lastInteractionAt" to System.currentTimeMillis()
+                )
+                if (likerName.isNotBlank()) {
+                    updates["lastLikerName"] = likerName
+                }
+                postRef.update(updates).await()
             } else {
                 postRef.update("likedBy", FieldValue.arrayRemove(uid)).await()
             }
@@ -142,7 +170,14 @@ class CommunityRepository(
                 val postSnap = transaction.get(postRef)
                 val currentCount = postSnap.getLong("commentsCount") ?: 0L
                 transaction.set(commentRef, commentWithId)
-                transaction.update(postRef, "commentsCount", currentCount + 1)
+                val updates = mapOf(
+                    "commentsCount" to currentCount + 1,
+                    "lastCommentAuthorId" to comment.authorId,
+                    "lastCommentAuthorName" to comment.authorName,
+                    "lastCommentText" to comment.text,
+                    "lastInteractionAt" to System.currentTimeMillis()
+                )
+                transaction.update(postRef, updates)
             }.await()
 
             Result.success(Unit)

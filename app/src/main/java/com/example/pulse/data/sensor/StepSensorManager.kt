@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,8 +14,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.sqrt
 
-// Manajer Sensor Langkah Hardware dengan penanganan offset harian, fallback akselerometer, mode simulasi, & pemisahan UID
-class StepSensorManager(private val context: Context) : SensorEventListener {
+// Singleton Manajer Sensor Langkah Hardware dengan penanganan offset harian, fallback akselerometer, mode simulasi, & pemisahan UID
+class StepSensorManager private constructor(private val context: Context) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private var stepCounterSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
@@ -38,6 +39,19 @@ class StepSensorManager(private val context: Context) : SensorEventListener {
         loadTodaySteps()
     }
 
+    companion object {
+        @Volatile
+        private var INSTANCE: StepSensorManager? = null
+
+        fun getInstance(context: Context): StepSensorManager {
+            return INSTANCE ?: synchronized(this) {
+                val instance = StepSensorManager(context.applicationContext)
+                INSTANCE = instance
+                instance
+            }
+        }
+    }
+
     fun setCurrentUid(uid: String) {
         currentUid = uid
         if (uid.isBlank()) {
@@ -47,18 +61,23 @@ class StepSensorManager(private val context: Context) : SensorEventListener {
         }
     }
 
+    fun onUserAuthenticated(uid: String): Int {
+        if (uid.isNotBlank()) {
+            currentUid = uid
+        }
+        val steps = loadTodaySteps(currentUid)
+        refreshListener()
+        return steps
+    }
+
     private fun getKey(baseKey: String): String {
         return if (currentUid.isNotBlank()) "${baseKey}_$currentUid" else baseKey
     }
 
-    // Memuat total langkah hari ini berdasarkan UID aktif
+    // Memuat total langkah hari ini berdasarkan UID aktif (hardware_steps_today + manual_steps)
     fun loadTodaySteps(uid: String = currentUid): Int {
         if (uid.isNotBlank()) {
             currentUid = uid
-        }
-        if (currentUid.isBlank()) {
-            _stepCountState.value = 0
-            return 0
         }
 
         val todayDate = getTodayDateString()
@@ -112,14 +131,28 @@ class StepSensorManager(private val context: Context) : SensorEventListener {
         _stepCountState.value = 0
     }
 
-    // Memulai pemantauan sensor (Prioritas: Step Counter -> Step Detector -> Accelerometer Fallback)
+    // Refresh listener sensor saat izin runtime baru saja diberikan oleh pengguna
+    fun refreshListener() {
+        stopListening()
+        startListening()
+    }
+
+    // Memulai pemantauan sensor secara instan tanpa delay batching (SENSOR_DELAY_FASTEST, maxReportLatencyUs = 0)
     fun startListening() {
         when {
             stepCounterSensor != null -> {
-                sensorManager.registerListener(this, stepCounterSensor, SensorManager.SENSOR_DELAY_UI)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                    sensorManager.registerListener(this, stepCounterSensor, SensorManager.SENSOR_DELAY_FASTEST, 0)
+                } else {
+                    sensorManager.registerListener(this, stepCounterSensor, SensorManager.SENSOR_DELAY_FASTEST)
+                }
             }
             stepDetectorSensor != null -> {
-                sensorManager.registerListener(this, stepDetectorSensor, SensorManager.SENSOR_DELAY_UI)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                    sensorManager.registerListener(this, stepDetectorSensor, SensorManager.SENSOR_DELAY_FASTEST, 0)
+                } else {
+                    sensorManager.registerListener(this, stepDetectorSensor, SensorManager.SENSOR_DELAY_FASTEST)
+                }
             }
             accelerometerSensor != null -> {
                 sensorManager.registerListener(this, accelerometerSensor, SensorManager.SENSOR_DELAY_GAME)
@@ -134,7 +167,6 @@ class StepSensorManager(private val context: Context) : SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent?) {
         event ?: return
-        if (currentUid.isBlank()) return
 
         val todayDate = getTodayDateString()
         val lastDateKey = getKey("last_date")
@@ -209,7 +241,6 @@ class StepSensorManager(private val context: Context) : SensorEventListener {
 
     // Fitur Simulasi / Demo: Menambah +500 langkah secara instan untuk kebutuhan presentasi
     fun addSimulatedSteps(additionalSteps: Int = 500): Int {
-        if (currentUid.isBlank()) return 0
         val todayDate = getTodayDateString()
         val manualKey = getKey("manual_steps")
         val hwKey = getKey("hardware_steps_today")
@@ -230,7 +261,6 @@ class StepSensorManager(private val context: Context) : SensorEventListener {
 
     // Reset langkah simulasi manual untuk pengujian emulator
     fun resetSimulatedSteps(): Int {
-        if (currentUid.isBlank()) return 0
         val todayDate = getTodayDateString()
         val manualKey = getKey("manual_steps")
         val hwKey = getKey("hardware_steps_today")

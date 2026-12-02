@@ -38,8 +38,13 @@ fun FitnessDashboardScreen(
     navController: NavController,
     viewModel: PulseViewModel = viewModel()
 ) {
-    // Mengamati StateFlow dari PulseViewModel
+    val context = androidx.compose.ui.platform.LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.refreshSensorAndSync()
+        com.example.pulse.data.sensor.StepTrackingService.startService(context)
+    }
 
     // Container utama yang memungkinkan tumpukan elemen (overlay)
     Box(modifier = Modifier.fillMaxSize()) {
@@ -380,7 +385,8 @@ fun CustomBottomNavigation(
 ) {
     Row(
         modifier = Modifier
-            .padding(start = 24.dp, end = 24.dp, bottom = 32.dp)
+            .navigationBarsPadding()
+            .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
             .fillMaxWidth()
             .height(80.dp)
             .background(LimeGreen, shape = CircleShape)

@@ -104,14 +104,14 @@ object FitnessCalculator {
         }
     }
 
-    // Menghitung Total XP berdasarkan langkah & aktivitas
+    // Menghitung Total XP berdasarkan akumulasi langkah & streak (Dimulai dari 0 untuk akun baru)
     fun calculateUserXp(steps: Int, streakDays: Int): Int {
         val stepXp = steps / 10
         val streakXp = streakDays * 150
-        return (11000 + stepXp + streakXp).coerceAtLeast(0)
+        return (stepXp + streakXp).coerceAtLeast(0)
     }
 
-    // Menghitung Level Pengguna dari Total XP
+    // Menghitung Level Pengguna dari Total XP (Mulai dari Level 1)
     fun calculateUserLevel(totalXp: Int): Int {
         return (1 + (totalXp / 1000)).coerceAtLeast(1)
     }

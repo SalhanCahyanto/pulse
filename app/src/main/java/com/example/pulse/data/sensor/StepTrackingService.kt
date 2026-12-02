@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import com.example.pulse.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -27,18 +27,19 @@ class StepTrackingService : Service() {
     private val CHANNEL_ID = "step_tracker_channel"
     private val NOTIFICATION_ID = 1001
 
-    private val serviceJob = Job()
-    private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
+    private val serviceJob = SupervisorJob()
+    private val serviceScope = CoroutineScope(Dispatchers.Default + serviceJob)
 
     override fun onCreate() {
         super.onCreate()
-        stepSensorManager = StepSensorManager(this)
+        stepSensorManager = StepSensorManager.getInstance(this)
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val initialSteps = stepSensorManager.loadTodaySteps()
-        val notification = createNotification(initialSteps)
+        val initialDist = FitnessCalculator.calculateDistanceKm(initialSteps, 175.0, "Male")
+        val notification = createNotification(initialSteps, initialDist)
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -98,9 +99,10 @@ class StepTrackingService : Service() {
 
     private fun createNotification(steps: Int, distanceKm: Double = 0.0): Notification {
         val distFormatted = String.format("%.2f km", distanceKm)
+        val formattedSteps = String.format("%,d", steps).replace(',', '.')
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("SORA - Step Tracker 🏃‍♂️")
-            .setContentText("Langkah hari ini: %,d langkah • %s".format(steps, distFormatted))
+            .setContentText("Langkah hari ini: $formattedSteps langkah • $distFormatted")
             .setSmallIcon(R.drawable.ic_footprints)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -127,11 +129,7 @@ class StepTrackingService : Service() {
 
             try {
                 val intent = Intent(context, StepTrackingService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                ContextCompat.startForegroundService(context, intent)
             } catch (_: Exception) {
                 // Ignore if permission or foreground start restricted
             }

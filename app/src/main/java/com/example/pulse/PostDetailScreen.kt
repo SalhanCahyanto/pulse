@@ -104,12 +104,7 @@ fun PostDetailScreen(
                     color = DarkCard
                 )
 
-                Icon(
-                    imageVector = Icons.Default.MoreHoriz,
-                    contentDescription = "Options",
-                    tint = DarkCard,
-                    modifier = Modifier.size(24.dp)
-                )
+                Spacer(modifier = Modifier.size(28.dp))
             }
         },
         bottomBar = {

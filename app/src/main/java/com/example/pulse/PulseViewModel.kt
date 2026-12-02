@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.pulse.data.model.CommunityNotificationItem
 import com.example.pulse.data.model.CommunityPost
 import com.example.pulse.data.model.DailyActivity
 import com.example.pulse.data.model.JournalNote
@@ -16,6 +17,7 @@ import com.example.pulse.data.sensor.FitnessCalculator
 import com.example.pulse.data.sensor.LocationTrackingManager
 import com.example.pulse.data.sensor.StepSensorManager
 import com.example.pulse.data.sensor.WorkoutSessionState
+import com.example.pulse.util.NotificationHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +52,9 @@ data class UserProfileUiState(
     val userXp: Int = 0,
     val userLevel: Int = 1,
     val streakDays: Int = 0,
+    val onlineUsersCount: Int = 1,
+    val communityNotifications: List<CommunityNotificationItem> = emptyList(),
+    val unreadNotificationsCount: Int = 0,
     val hasTriggeredGoalNotificationToday: Boolean = false,
     val allActivities: List<DailyActivity> = emptyList(),
     val journalNotes: List<JournalNote> = emptyList(),
@@ -71,7 +76,7 @@ class PulseViewModel(
     val communityRepository: CommunityRepository = CommunityRepository()
 ) : AndroidViewModel(application) {
 
-    private val stepSensorManager = StepSensorManager(application)
+    private val stepSensorManager = StepSensorManager.getInstance(application)
     private val locationTrackingManager = LocationTrackingManager(application)
 
     private val _uiState = MutableStateFlow(UserProfileUiState())
@@ -80,6 +85,10 @@ class PulseViewModel(
     private val _activeUid = MutableStateFlow<String?>(authRepository.currentUid)
 
     private var userCollectionJobs: MutableList<Job> = mutableListOf()
+
+    private val knownLikesMap = mutableMapOf<String, Set<String>>()
+    private val knownCommentsCountMap = mutableMapOf<String, Int>()
+    private var isInitialCommunityLoad = true
 
     init {
         try {
@@ -102,12 +111,6 @@ class PulseViewModel(
         }
 
         viewModelScope.launch {
-            communityRepository.getCommunityPostsFlow().collectLatest { posts ->
-                _uiState.update { it.copy(communityPosts = posts) }
-            }
-        }
-
-        viewModelScope.launch {
             stepSensorManager.stepCountState.collectLatest { stepsFromSensor ->
                 if (_uiState.value.uid.isNotBlank() && stepsFromSensor >= 0) {
                     updateTodaySteps(stepsFromSensor)
@@ -125,8 +128,19 @@ class PulseViewModel(
     }
 
     private fun handleUserLoggedOut() {
+        val oldUid = _uiState.value.uid
+        if (oldUid.isNotBlank()) {
+            viewModelScope.launch {
+                userRepository.setUserPresence(oldUid, false)
+            }
+        }
         userCollectionJobs.forEach { it.cancel() }
         userCollectionJobs.clear()
+
+        knownLikesMap.clear()
+        knownCommentsCountMap.clear()
+        isInitialCommunityLoad = true
+
         stepSensorManager.resetUserSensorState()
         _uiState.value = UserProfileUiState()
     }
@@ -135,10 +149,134 @@ class PulseViewModel(
         userCollectionJobs.forEach { it.cancel() }
         userCollectionJobs.clear()
 
-        stepSensorManager.setCurrentUid(uid)
+        knownLikesMap.clear()
+        knownCommentsCountMap.clear()
+        isInitialCommunityLoad = true
+
+        stepSensorManager.onUserAuthenticated(uid)
         _uiState.update { UserProfileUiState(uid = uid) }
 
+        viewModelScope.launch {
+            userRepository.setUserPresence(uid, true)
+        }
+
+        val communityPostsJob = viewModelScope.launch {
+            communityRepository.getCommunityPostsFlow().collectLatest { posts ->
+                val currentUid = _uiState.value.uid
+                if (currentUid.isNotBlank()) {
+                    val userPosts = posts.filter { it.authorId == currentUid }
+
+                    if (isInitialCommunityLoad) {
+                        userPosts.forEach { post ->
+                            knownLikesMap[post.id] = post.likedBy.toSet()
+                            knownCommentsCountMap[post.id] = post.commentsCount
+                        }
+                        if (userPosts.isNotEmpty()) {
+                            isInitialCommunityLoad = false
+                        }
+                    } else {
+                        userPosts.forEach { post ->
+                            val prevLikes = knownLikesMap[post.id] ?: post.likedBy.toSet()
+                            val prevCommentsCount = knownCommentsCountMap[post.id] ?: post.commentsCount
+
+                            val newLikerId = post.lastLikerId
+                            if (post.likedBy.size > prevLikes.size && newLikerId.isNotBlank() && newLikerId != currentUid && !prevLikes.contains(newLikerId)) {
+                                val likerName = post.lastLikerName.ifBlank { "Seseorang" }
+                                val title = "🔥 Aktivitas Baru di Postinganmu"
+                                val msg = "$likerName menyukai postinganmu!"
+
+                                NotificationHelper.showCommunityResponseNotification(
+                                    context = getApplication(),
+                                    title = title,
+                                    message = msg
+                                )
+
+                                val notifItem = CommunityNotificationItem(
+                                    postId = post.id,
+                                    message = msg,
+                                    timeText = "Just now"
+                                )
+                                addCommunityNotification(notifItem)
+                            }
+
+                            val commentAuthorId = post.lastCommentAuthorId
+                            if (post.commentsCount > prevCommentsCount && commentAuthorId.isNotBlank() && commentAuthorId != currentUid) {
+                                val authorName = post.lastCommentAuthorName.ifBlank { "Seseorang" }
+                                val commentText = post.lastCommentText
+                                val title = "💬 Komentar Baru"
+                                val msg = "$authorName mengomentari: \"$commentText\""
+
+                                NotificationHelper.showCommunityResponseNotification(
+                                    context = getApplication(),
+                                    title = title,
+                                    message = msg
+                                )
+
+                                val notifItem = CommunityNotificationItem(
+                                    postId = post.id,
+                                    message = msg,
+                                    timeText = "Just now"
+                                )
+                                addCommunityNotification(notifItem)
+                            }
+
+                            knownLikesMap[post.id] = post.likedBy.toSet()
+                            knownCommentsCountMap[post.id] = post.commentsCount
+                        }
+                    }
+                }
+                _uiState.update { it.copy(communityPosts = posts) }
+            }
+        }
+        userCollectionJobs.add(communityPostsJob)
+
+        val onlineUsersJob = viewModelScope.launch {
+            communityRepository.getOnlineUsersCountFlow().collectLatest { count ->
+                _uiState.update { it.copy(onlineUsersCount = count) }
+            }
+        }
+        userCollectionJobs.add(onlineUsersJob)
+
         observeUserData(uid)
+    }
+
+    private fun addCommunityNotification(item: CommunityNotificationItem) {
+        _uiState.update { currentState ->
+            val updatedList = listOf(item) + currentState.communityNotifications
+            val unreadCount = updatedList.count { it.isUnread }
+            currentState.copy(
+                communityNotifications = updatedList,
+                unreadNotificationsCount = unreadCount
+            )
+        }
+    }
+
+    fun markCommunityNotificationsAsRead() {
+        _uiState.update { currentState ->
+            val updatedList = currentState.communityNotifications.map { it.copy(isUnread = false) }
+            currentState.copy(
+                communityNotifications = updatedList,
+                unreadNotificationsCount = 0
+            )
+        }
+    }
+
+    fun refreshSensorAndSync() {
+        val uid = _uiState.value.uid.ifBlank { authRepository.currentUid ?: "" }
+        if (uid.isNotBlank()) {
+            stepSensorManager.onUserAuthenticated(uid)
+            val currentSensorSteps = stepSensorManager.stepCountState.value
+            val currentUiSteps = _uiState.value.todaySteps
+            val finalSteps = maxOf(currentSensorSteps, currentUiSteps)
+            stepSensorManager.syncTodaySteps(uid, finalSteps)
+            observeUserData(uid)
+        } else {
+            stepSensorManager.refreshListener()
+        }
+    }
+
+    fun refreshSensorListener() {
+        stepSensorManager.refreshListener()
     }
 
     fun observeUserData(uid: String) {
@@ -191,8 +329,14 @@ class PulseViewModel(
                 val todayAct = activities.find { it.dateKey == todayDate }
 
                 val firestoreSteps = todayAct?.steps ?: 0
-                val syncedSteps = stepSensorManager.syncTodaySteps(uid, firestoreSteps)
-                val finalSteps = maxOf(firestoreSteps, syncedSteps)
+                val currentSensorSteps = stepSensorManager.stepCountState.value
+                val currentUiSteps = _uiState.value.todaySteps
+
+                val finalSteps = maxOf(firestoreSteps, currentSensorSteps, currentUiSteps)
+                stepSensorManager.syncTodaySteps(uid, finalSteps)
+
+                val pastActivitiesSteps = activities.filter { it.dateKey != todayDate }.sumOf { it.steps }
+                val totalAccumulatedSteps = pastActivitiesSteps + finalSteps
 
                 val height = _uiState.value.heightCm.toDoubleOrNull() ?: 175.0
                 val weight = _uiState.value.weightKg.toDoubleOrNull() ?: 62.0
@@ -202,7 +346,7 @@ class PulseViewModel(
                 val cal = todayAct?.caloriesKcal ?: FitnessCalculator.calculateActiveCalories(finalSteps, weight, height, gender)
                 val min = todayAct?.activeMinutes ?: FitnessCalculator.calculateActiveMinutes(finalSteps)
 
-                val xp = FitnessCalculator.calculateUserXp(finalSteps, calculatedStreak)
+                val xp = FitnessCalculator.calculateUserXp(totalAccumulatedSteps, calculatedStreak)
                 val level = FitnessCalculator.calculateUserLevel(xp)
 
                 _uiState.update { currentState ->
@@ -298,7 +442,11 @@ class PulseViewModel(
         val distanceKm = FitnessCalculator.calculateDistanceKm(steps, height, gender)
         val activeCalories = FitnessCalculator.calculateActiveCalories(steps, weight, height, gender)
         val activeMinutes = FitnessCalculator.calculateActiveMinutes(steps)
-        val xp = FitnessCalculator.calculateUserXp(steps, _uiState.value.streakDays)
+
+        val pastActivitiesSteps = _uiState.value.allActivities.filter { it.dateKey != getTodayDateString() }.sumOf { it.steps }
+        val totalAccumulatedSteps = pastActivitiesSteps + steps
+
+        val xp = FitnessCalculator.calculateUserXp(totalAccumulatedSteps, _uiState.value.streakDays)
         val level = FitnessCalculator.calculateUserLevel(xp)
 
         if (steps >= _uiState.value.dailyStepGoal && !_uiState.value.hasTriggeredGoalNotificationToday && _uiState.value.dailyStepGoal > 0) {
@@ -423,7 +571,7 @@ class PulseViewModel(
         _uiState.update { it.copy(dailyStepGoal = stepGoal) }
         if (uid.isNotBlank()) {
             viewModelScope.launch {
-                userRepository.updateStepGoal(uid, stepGoal)
+                userRepository.updateStepGoal(stepGoal, uid)
             }
         }
     }
@@ -477,8 +625,9 @@ class PulseViewModel(
     fun toggleLikePost(postId: String, isLiked: Boolean) {
         val uid = _uiState.value.uid.ifBlank { authRepository.currentUid ?: "" }
         if (uid.isBlank()) return
+        val likerName = _uiState.value.fullName
         viewModelScope.launch {
-            communityRepository.toggleLikePost(postId, uid, isLiked)
+            communityRepository.toggleLikePost(postId, uid, isLiked, likerName)
         }
     }
 
@@ -498,8 +647,8 @@ class PulseViewModel(
         val todayHasSteps = (todayAct != null && todayAct.steps > 0)
 
         cal.add(Calendar.DAY_OF_YEAR, -1)
-        val yesterdayStr = sdf.format(cal.time)
-        val yesterdayAct = activityMap[yesterdayStr]
+        val realmYesterdayStr = sdf.format(cal.time)
+        val yesterdayAct = activityMap[realmYesterdayStr]
         val yesterdayHasSteps = (yesterdayAct != null && yesterdayAct.steps > 0)
 
         if (!todayHasSteps && !yesterdayHasSteps) {

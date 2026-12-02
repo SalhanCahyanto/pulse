@@ -12,5 +12,11 @@ data class CommunityPost(
     val routePoints: List<Map<String, Double>> = emptyList(),
     val likedBy: List<String> = emptyList(),
     val commentsCount: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastCommentAuthorId: String = "",
+    val lastCommentAuthorName: String = "",
+    val lastCommentText: String = "",
+    val lastInteractionAt: Long = 0L,
+    val lastLikerId: String = "",
+    val lastLikerName: String = ""
 )

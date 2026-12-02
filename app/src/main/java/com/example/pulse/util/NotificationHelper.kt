@@ -112,4 +112,28 @@ object NotificationHelper {
 
         notificationManager.notify(NOTIFICATION_ID_TEST, notification)
     }
+
+    // 5. Community Response Notification (Like & Komentar Real-time)
+    fun showCommunityResponseNotification(
+        context: Context,
+        title: String,
+        message: String,
+        notificationId: Int = System.currentTimeMillis().toInt()
+    ) {
+        if (!canSendNotification(context)) return
+        createChannelIfNeeded(context)
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_bell)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            notificationManager.notify(notificationId, notification)
+        } catch (_: Exception) {}
+    }
 }

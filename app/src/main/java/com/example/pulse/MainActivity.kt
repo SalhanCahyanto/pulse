@@ -81,6 +81,10 @@ fun PulseAppNavigation() {
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
 
+        if (activityGranted) {
+            viewModel.refreshSensorListener()
+        }
+
         if (activityGranted && notificationGranted) {
             com.example.pulse.data.sensor.StepTrackingService.startService(context)
         }
@@ -94,9 +98,11 @@ fun PulseAppNavigation() {
             if (needsRequest) {
                 permissionLauncher.launch(permissionsToRequest)
             } else {
+                viewModel.refreshSensorListener()
                 com.example.pulse.data.sensor.StepTrackingService.startService(context)
             }
         } else {
+            viewModel.refreshSensorListener()
             com.example.pulse.data.sensor.StepTrackingService.startService(context)
         }
     }

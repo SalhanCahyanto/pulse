@@ -27,7 +27,7 @@ class DailyReminderWorker(
                 return ListenableWorker.Result.success()
             }
 
-            val stepSensorManager = StepSensorManager(context)
+            val stepSensorManager = StepSensorManager.getInstance(context)
             val todaySteps = stepSensorManager.loadTodaySteps()
             val dailyGoal = 10000
 

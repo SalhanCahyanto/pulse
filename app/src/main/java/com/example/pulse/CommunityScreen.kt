@@ -81,11 +81,16 @@ fun CommunityFeedScreen(
         ) {
             item {
                 TopHeader(
+                    onlineUsersCount = uiState.onlineUsersCount,
+                    unreadNotificationsCount = uiState.unreadNotificationsCount,
                     isSearching = isSearching,
                     searchQuery = searchQuery,
                     onSearchToggle = { isSearching = !isSearching },
                     onSearchQueryChange = { searchQuery = it },
-                    onNotificationsClick = { showNotificationsSheet = true }
+                    onNotificationsClick = {
+                        viewModel.markCommunityNotificationsAsRead()
+                        showNotificationsSheet = true
+                    }
                 )
             }
 
@@ -120,40 +125,65 @@ fun CommunityFeedScreen(
                         color = DarkCard
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    
-                    val notifications = listOf(
-                        "Sarah Jenkins disukai postingan rute lari Anda." to "10m ago",
-                        "Marcus Vance mengomentari pencapaian target Anda." to "1h ago",
-                        "Selamat! Anda berhasil membuka 7-Day Warrior Badge 🎉" to "1d ago"
-                    )
 
-                    notifications.forEach { (text, time) ->
-                        Row(
+                    if (uiState.communityNotifications.isEmpty()) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .background(LimeGreen, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_bell),
-                                    contentDescription = null,
-                                    tint = DarkCard,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = DarkCard)
-                                Text(time, fontSize = 12.sp, color = TextGray)
-                            }
+                            Text(
+                                text = "Belum ada notifikasi interaksi",
+                                color = TextGray,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp
+                            )
                         }
-                        HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
+                    } else {
+                        uiState.communityNotifications.forEach { notif ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showNotificationsSheet = false
+                                        if (notif.postId.isNotBlank()) {
+                                            navController.navigate("post_detail/${notif.postId}")
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(LimeGreen, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_bell),
+                                        contentDescription = null,
+                                        tint = DarkCard,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = notif.message,
+                                        fontWeight = if (notif.isUnread) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        color = DarkCard
+                                    )
+                                    Text(
+                                        text = notif.timeText,
+                                        fontSize = 12.sp,
+                                        color = TextGray
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
+                        }
                     }
                 }
             }
@@ -181,6 +211,8 @@ fun CommunityFeedScreen(
 
 @Composable
 fun TopHeader(
+    onlineUsersCount: Int = 1,
+    unreadNotificationsCount: Int = 0,
     isSearching: Boolean = false,
     searchQuery: String = "",
     onSearchToggle: () -> Unit = {},
@@ -202,8 +234,9 @@ fun TopHeader(
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.Black
                 )
+                val formattedOnline = String.format(java.util.Locale.getDefault(), "%,d", onlineUsersCount).replace(',', '.')
                 Text(
-                    text = "ACTIVE NOW • 1,248 ONLINE",
+                    text = "ACTIVE NOW • $formattedOnline ONLINE",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextGray,
@@ -224,17 +257,27 @@ fun TopHeader(
                         tint = if (isSearching) LimeGreen else Color.Black
                     )
                 }
-                IconButton(
-                    onClick = onNotificationsClick,
-                    modifier = Modifier
-                        .background(LimeGreen, CircleShape)
-                        .size(40.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_bell),
-                        contentDescription = "Notifications",
-                        tint = Color.Black
-                    )
+                Box {
+                    IconButton(
+                        onClick = onNotificationsClick,
+                        modifier = Modifier
+                            .background(LimeGreen, CircleShape)
+                            .size(40.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_bell),
+                            contentDescription = "Notifications",
+                            tint = Color.Black
+                        )
+                    }
+                    if (unreadNotificationsCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(Color(0xFFE53935), CircleShape)
+                                .align(Alignment.TopEnd)
+                        )
+                    }
                 }
             }
         }
