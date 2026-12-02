@@ -11,11 +11,11 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 class JournalRepository(
-    private val firestore: FirebaseFirestore = FirestoreProvider.db
+    private val firestore: FirebaseFirestore? = FirestoreProvider.db
 ) {
 
     fun getJournalNotesFlow(uid: String): Flow<List<JournalNote>> = callbackFlow {
-        if (uid.isBlank()) {
+        if (uid.isBlank() || firestore == null) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -42,10 +42,11 @@ class JournalRepository(
     }
 
     suspend fun addJournalNote(uid: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (uid.isBlank()) return@withContext Result.failure(Exception("UID tidak boleh kosong"))
         try {
             val words = content.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }.size
-            val docRef = firestore.collection("users").document(uid)
+            val docRef = db.collection("users").document(uid)
                 .collection("journal_notes").document()
             val note = JournalNote(
                 id = docRef.id,
@@ -61,6 +62,7 @@ class JournalRepository(
     }
 
     suspend fun updateJournalNote(uid: String, noteId: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (uid.isBlank() || noteId.isBlank()) return@withContext Result.failure(Exception("UID dan NoteId wajib diisi"))
         try {
             val words = content.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }.size
@@ -69,7 +71,7 @@ class JournalRepository(
                 "wordCount" to words,
                 "updatedAt" to System.currentTimeMillis()
             )
-            firestore.collection("users").document(uid)
+            db.collection("users").document(uid)
                 .collection("journal_notes").document(noteId)
                 .update(updates).await()
             Result.success(Unit)
@@ -79,9 +81,10 @@ class JournalRepository(
     }
 
     suspend fun deleteJournalNote(uid: String, noteId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (uid.isBlank() || noteId.isBlank()) return@withContext Result.failure(Exception("UID dan NoteId wajib diisi"))
         try {
-            firestore.collection("users").document(uid)
+            db.collection("users").document(uid)
                 .collection("journal_notes").document(noteId)
                 .delete().await()
             Result.success(Unit)

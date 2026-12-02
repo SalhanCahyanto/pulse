@@ -31,10 +31,10 @@ import java.util.Locale
 // Data Class terpusat untuk menyimpan seluruh state data pengguna, sensor, metrik real-time, & streak
 data class UserProfileUiState(
     val uid: String = "",
-    val fullName: String = "Naip",
-    val email: String = "naip@sora.io",
+    val fullName: String = "",
+    val email: String = "",
     val photoUri: String = "",
-    val birthDate: String = "18 / 05 / 1996",
+    val birthDate: String = "",
     val gender: String = "Male",
     val heightCm: String = "175",
     val weightKg: String = "62",
@@ -45,11 +45,11 @@ data class UserProfileUiState(
     val todayCaloriesKcal: Int = 0,
     val todayActiveMinutes: Int = 0,
     val restingCaloriesKcal: Int = 1550,
-    val bmi: Double = 20.2,
-    val bmiCategory: String = "Normal (Ideal)",
-    val userXp: Int = 11000,
-    val userLevel: Int = 12,
-    val streakDays: Int = 3,
+    val bmi: Double = 0.0,
+    val bmiCategory: String = "Normal",
+    val userXp: Int = 0,
+    val userLevel: Int = 1,
+    val streakDays: Int = 0,
     val hasTriggeredGoalNotificationToday: Boolean = false,
     val allActivities: List<DailyActivity> = emptyList(),
     val journalNotes: List<JournalNote> = emptyList(),
@@ -77,17 +77,28 @@ class PulseViewModel(
     private val _uiState = MutableStateFlow(UserProfileUiState())
     val uiState: StateFlow<UserProfileUiState> = _uiState.asStateFlow()
 
+    private val _activeUid = MutableStateFlow<String?>(authRepository.currentUid)
+
     private var userCollectionJobs: MutableList<Job> = mutableListOf()
 
     init {
-        val initialTodaySteps = stepSensorManager.loadTodaySteps()
-        if (initialTodaySteps > 0) {
-            updateTodaySteps(initialTodaySteps)
+        try {
+            com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener { firebaseAuth ->
+                val newUid = firebaseAuth.currentUser?.uid
+                _activeUid.value = newUid
+            }
+        } catch (_: Exception) {
+            _activeUid.value = authRepository.currentUid
         }
 
-        val currentUid = authRepository.currentUid
-        if (!currentUid.isNullOrBlank()) {
-            observeUserData(currentUid)
+        viewModelScope.launch {
+            _activeUid.collectLatest { uid ->
+                if (uid.isNullOrBlank()) {
+                    handleUserLoggedOut()
+                } else {
+                    handleUserLoggedIn(uid)
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -98,7 +109,7 @@ class PulseViewModel(
 
         viewModelScope.launch {
             stepSensorManager.stepCountState.collectLatest { stepsFromSensor ->
-                if (stepsFromSensor >= 0) {
+                if (_uiState.value.uid.isNotBlank() && stepsFromSensor >= 0) {
                     updateTodaySteps(stepsFromSensor)
                 }
             }
@@ -113,7 +124,26 @@ class PulseViewModel(
         stepSensorManager.startListening()
     }
 
+    private fun handleUserLoggedOut() {
+        userCollectionJobs.forEach { it.cancel() }
+        userCollectionJobs.clear()
+        stepSensorManager.resetUserSensorState()
+        _uiState.value = UserProfileUiState()
+    }
+
+    private fun handleUserLoggedIn(uid: String) {
+        userCollectionJobs.forEach { it.cancel() }
+        userCollectionJobs.clear()
+
+        stepSensorManager.setCurrentUid(uid)
+        _uiState.update { UserProfileUiState(uid = uid) }
+
+        observeUserData(uid)
+    }
+
     fun observeUserData(uid: String) {
+        if (uid.isBlank()) return
+
         userCollectionJobs.forEach { it.cancel() }
         userCollectionJobs.clear()
 
@@ -146,7 +176,9 @@ class PulseViewModel(
                             bmiCategory = bmiCategory
                         )
                     }
-                    recalculateMetricsForSteps(_uiState.value.todaySteps)
+                    if (_uiState.value.todaySteps > 0) {
+                        recalculateMetricsForSteps(_uiState.value.todaySteps)
+                    }
                 }
             }
         }
@@ -158,24 +190,32 @@ class PulseViewModel(
                 val todayDate = getTodayDateString()
                 val todayAct = activities.find { it.dateKey == todayDate }
 
-                val steps = todayAct?.steps ?: _uiState.value.todaySteps
-                val dist = todayAct?.distanceKm ?: _uiState.value.todayDistanceKm
-                val cal = todayAct?.caloriesKcal ?: _uiState.value.todayCaloriesKcal
-                val min = todayAct?.activeMinutes ?: _uiState.value.todayActiveMinutes
+                val firestoreSteps = todayAct?.steps ?: 0
+                val syncedSteps = stepSensorManager.syncTodaySteps(uid, firestoreSteps)
+                val finalSteps = maxOf(firestoreSteps, syncedSteps)
+
+                val height = _uiState.value.heightCm.toDoubleOrNull() ?: 175.0
+                val weight = _uiState.value.weightKg.toDoubleOrNull() ?: 62.0
+                val gender = _uiState.value.gender
+
+                val dist = todayAct?.distanceKm ?: FitnessCalculator.calculateDistanceKm(finalSteps, height, gender)
+                val cal = todayAct?.caloriesKcal ?: FitnessCalculator.calculateActiveCalories(finalSteps, weight, height, gender)
+                val min = todayAct?.activeMinutes ?: FitnessCalculator.calculateActiveMinutes(finalSteps)
+
+                val xp = FitnessCalculator.calculateUserXp(finalSteps, calculatedStreak)
+                val level = FitnessCalculator.calculateUserLevel(xp)
 
                 _uiState.update { currentState ->
                     currentState.copy(
                         allActivities = activities,
                         streakDays = calculatedStreak,
-                        todaySteps = steps,
+                        todaySteps = finalSteps,
                         todayDistanceKm = dist,
                         todayCaloriesKcal = cal,
-                        todayActiveMinutes = min
+                        todayActiveMinutes = min,
+                        userXp = xp,
+                        userLevel = level
                     )
-                }
-
-                if (activities.isEmpty()) {
-                    seedDemoData()
                 }
             }
         }
@@ -191,6 +231,9 @@ class PulseViewModel(
         userCollectionJobs.add(journalJob)
     }
 
+    val currentDeviceLocation: StateFlow<Pair<Double, Double>?> = locationTrackingManager.currentDeviceLocation
+
+    fun fetchInitialLocation() = locationTrackingManager.fetchInitialLocation()
     fun startGpsTracking() = locationTrackingManager.startTracking()
     fun pauseGpsTracking() = locationTrackingManager.pauseTracking()
     fun resumeGpsTracking() = locationTrackingManager.resumeTracking()
@@ -245,6 +288,9 @@ class PulseViewModel(
     }
 
     fun updateTodaySteps(steps: Int) {
+        val uid = _uiState.value.uid
+        if (uid.isBlank()) return
+
         val height = _uiState.value.heightCm.toDoubleOrNull() ?: 175.0
         val weight = _uiState.value.weightKg.toDoubleOrNull() ?: 62.0
         val gender = _uiState.value.gender
@@ -282,20 +328,17 @@ class PulseViewModel(
             )
         }
 
-        val uid = _uiState.value.uid
-        if (uid.isNotBlank()) {
-            viewModelScope.launch {
-                val activity = DailyActivity(
-                    dateKey = todayDate,
-                    steps = steps,
-                    distanceKm = distanceKm,
-                    caloriesKcal = activeCalories,
-                    restingKcal = _uiState.value.restingCaloriesKcal,
-                    activeMinutes = activeMinutes,
-                    hourlySteps = updatedHourlySteps
-                )
-                activityRepository.saveDailyActivity(uid, activity)
-            }
+        viewModelScope.launch {
+            val activity = DailyActivity(
+                dateKey = todayDate,
+                steps = steps,
+                distanceKm = distanceKm,
+                caloriesKcal = activeCalories,
+                restingKcal = _uiState.value.restingCaloriesKcal,
+                activeMinutes = activeMinutes,
+                hourlySteps = updatedHourlySteps
+            )
+            activityRepository.saveDailyActivity(uid, activity)
         }
     }
 
@@ -441,31 +484,43 @@ class PulseViewModel(
 
     fun signOut() {
         authRepository.signOut()
-        userCollectionJobs.forEach { it.cancel() }
-        userCollectionJobs.clear()
-        _uiState.value = UserProfileUiState()
+        handleUserLoggedOut()
     }
 
     private fun calculateStreak(activities: List<DailyActivity>): Int {
-        if (activities.isEmpty()) return 3
+        if (activities.isEmpty()) return 0
         val activityMap = activities.associateBy { it.dateKey }
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val cal = Calendar.getInstance()
-        var streak = 0
 
-        for (i in 0..30) {
+        val todayStr = sdf.format(cal.time)
+        val todayAct = activityMap[todayStr]
+        val todayHasSteps = (todayAct != null && todayAct.steps > 0)
+
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterdayStr = sdf.format(cal.time)
+        val yesterdayAct = activityMap[yesterdayStr]
+        val yesterdayHasSteps = (yesterdayAct != null && yesterdayAct.steps > 0)
+
+        if (!todayHasSteps && !yesterdayHasSteps) {
+            return 0
+        }
+
+        cal.time = Date()
+        var streak = 0
+        for (i in 0..365) {
             val dateStr = sdf.format(cal.time)
             val act = activityMap[dateStr]
             if (act != null && act.steps > 0) {
                 streak++
             } else if (i == 0) {
-                // Hari ini belum ada langkah, lanjut cek hari kemarin
+                // Today has no steps yet, but yesterday does
             } else {
                 break
             }
             cal.add(Calendar.DAY_OF_YEAR, -1)
         }
-        return streak.coerceAtLeast(1)
+        return streak
     }
 
     private fun getTodayDateString(): String {

@@ -13,10 +13,15 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 class CommunityRepository(
-    private val firestore: FirebaseFirestore = FirestoreProvider.db
+    private val firestore: FirebaseFirestore? = FirestoreProvider.db
 ) {
 
     fun getCommunityPostsFlow(): Flow<List<CommunityPost>> = callbackFlow {
+        if (firestore == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
         val query = firestore.collection("community_posts")
             .orderBy("createdAt", Query.Direction.DESCENDING)
 
@@ -38,9 +43,10 @@ class CommunityRepository(
     }
 
     suspend fun getPostById(postId: String): CommunityPost? = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext null
         if (postId.isBlank()) return@withContext null
         try {
-            val snapshot = firestore.collection("community_posts").document(postId).get().await()
+            val snapshot = db.collection("community_posts").document(postId).get().await()
             snapshot.toObject(CommunityPost::class.java)?.copy(id = snapshot.id)
         } catch (_: Exception) {
             null
@@ -48,8 +54,9 @@ class CommunityRepository(
     }
 
     suspend fun createCommunityPost(post: CommunityPost): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         try {
-            val docRef = firestore.collection("community_posts").document()
+            val docRef = db.collection("community_posts").document()
             val postWithId = post.copy(id = docRef.id)
             docRef.set(postWithId).await()
             Result.success(Unit)
@@ -59,9 +66,10 @@ class CommunityRepository(
     }
 
     suspend fun updatePostContent(postId: String, newContent: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (postId.isBlank()) return@withContext Result.failure(Exception("PostID wajib diisi"))
         try {
-            firestore.collection("community_posts").document(postId).update("content", newContent).await()
+            db.collection("community_posts").document(postId).update("content", newContent).await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -69,9 +77,10 @@ class CommunityRepository(
     }
 
     suspend fun toggleLikePost(postId: String, uid: String, isLiked: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (postId.isBlank() || uid.isBlank()) return@withContext Result.failure(Exception("PostId dan UID tidak boleh kosong"))
         try {
-            val postRef = firestore.collection("community_posts").document(postId)
+            val postRef = db.collection("community_posts").document(postId)
             if (isLiked) {
                 postRef.update("likedBy", FieldValue.arrayUnion(uid)).await()
             } else {
@@ -84,9 +93,10 @@ class CommunityRepository(
     }
 
     suspend fun deleteCommunityPost(postId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (postId.isBlank()) return@withContext Result.failure(Exception("PostID wajib diisi"))
         try {
-            firestore.collection("community_posts").document(postId).delete().await()
+            db.collection("community_posts").document(postId).delete().await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -94,7 +104,7 @@ class CommunityRepository(
     }
 
     fun getCommentsFlow(postId: String): Flow<List<PostComment>> = callbackFlow {
-        if (postId.isBlank()) {
+        if (postId.isBlank() || firestore == null) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -121,19 +131,20 @@ class CommunityRepository(
     }
 
     suspend fun addComment(postId: String, comment: PostComment): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (postId.isBlank()) return@withContext Result.failure(Exception("PostID wajib diisi"))
         try {
-            val postRef = firestore.collection("community_posts").document(postId)
+            val postRef = db.collection("community_posts").document(postId)
             val commentRef = postRef.collection("comments").document()
             val commentWithId = comment.copy(id = commentRef.id)
-            
-            firestore.runTransaction { transaction ->
+
+            db.runTransaction { transaction ->
                 val postSnap = transaction.get(postRef)
                 val currentCount = postSnap.getLong("commentsCount") ?: 0L
                 transaction.set(commentRef, commentWithId)
                 transaction.update(postRef, "commentsCount", currentCount + 1)
             }.await()
-            
+
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -141,12 +152,13 @@ class CommunityRepository(
     }
 
     suspend fun deleteComment(postId: String, commentId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (postId.isBlank() || commentId.isBlank()) return@withContext Result.failure(Exception("PostID dan CommentID wajib diisi"))
         try {
-            val postRef = firestore.collection("community_posts").document(postId)
+            val postRef = db.collection("community_posts").document(postId)
             val commentRef = postRef.collection("comments").document(commentId)
 
-            firestore.runTransaction { transaction ->
+            db.runTransaction { transaction ->
                 val postSnap = transaction.get(postRef)
                 val currentCount = postSnap.getLong("commentsCount") ?: 1L
                 val newCount = (currentCount - 1).coerceAtLeast(0)

@@ -11,11 +11,11 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 class ActivityRepository(
-    private val firestore: FirebaseFirestore = FirestoreProvider.db
+    private val firestore: FirebaseFirestore? = FirestoreProvider.db
 ) {
 
     fun getDailyActivityFlow(uid: String, dateKey: String): Flow<DailyActivity?> = callbackFlow {
-        if (uid.isBlank() || dateKey.isBlank()) {
+        if (uid.isBlank() || dateKey.isBlank() || firestore == null) {
             trySend(null)
             close()
             return@callbackFlow
@@ -38,7 +38,7 @@ class ActivityRepository(
     }
 
     fun getAllDailyActivitiesFlow(uid: String): Flow<List<DailyActivity>> = callbackFlow {
-        if (uid.isBlank()) {
+        if (uid.isBlank() || firestore == null) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -61,9 +61,10 @@ class ActivityRepository(
     }
 
     suspend fun saveDailyActivity(uid: String, activity: DailyActivity): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = firestore ?: return@withContext Result.failure(Exception("Firestore tidak tersedia"))
         if (uid.isBlank() || activity.dateKey.isBlank()) return@withContext Result.failure(Exception("UID dan DateKey wajib diisi"))
         try {
-            firestore.collection("users").document(uid)
+            db.collection("users").document(uid)
                 .collection("daily_activities").document(activity.dateKey)
                 .set(activity, SetOptions.merge()).await()
             Result.success(Unit)

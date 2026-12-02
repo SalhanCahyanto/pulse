@@ -1,15 +1,18 @@
 package com.example.pulse.data.sensor
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.pulse.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,14 +40,19 @@ class StepTrackingService : Service() {
         val initialSteps = stepSensorManager.loadTodaySteps()
         val notification = createNotification(initialSteps)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        } catch (_: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         stepSensorManager.startListening()
@@ -61,7 +69,9 @@ class StepTrackingService : Service() {
     private fun updateNotification(steps: Int) {
         val distKm = FitnessCalculator.calculateDistanceKm(steps, 175.0, "Male")
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(NOTIFICATION_ID, createNotification(steps, distKm))
+        try {
+            notificationManager.notify(NOTIFICATION_ID, createNotification(steps, distKm))
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
@@ -99,6 +109,22 @@ class StepTrackingService : Service() {
 
     companion object {
         fun startService(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val hasActivityRec = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACTIVITY_RECOGNITION
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasActivityRec) return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val hasPostNotif = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasPostNotif) return
+            }
+
             try {
                 val intent = Intent(context, StepTrackingService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -107,7 +133,7 @@ class StepTrackingService : Service() {
                     context.startService(intent)
                 }
             } catch (_: Exception) {
-                // Ignore if permission not granted
+                // Ignore if permission or foreground start restricted
             }
         }
     }

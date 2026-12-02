@@ -3,9 +3,13 @@ package com.example.pulse.data.sensor
 import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
+import android.os.Looper
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,18 +33,50 @@ data class WorkoutSessionState(
     val routePoints: List<Pair<Double, Double>> = emptyList() // List of (Lat, Lng)
 )
 
-class LocationTrackingManager(private val context: Context) : LocationListener {
+class LocationTrackingManager(private val context: Context) {
 
-    private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private val fusedLocationClient: FusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(context)
 
     private val _sessionState = MutableStateFlow(WorkoutSessionState())
     val sessionState: StateFlow<WorkoutSessionState> = _sessionState.asStateFlow()
+
+    private val _currentDeviceLocation = MutableStateFlow<Pair<Double, Double>?>(null)
+    val currentDeviceLocation: StateFlow<Pair<Double, Double>?> = _currentDeviceLocation.asStateFlow()
 
     private var timerJob: Job? = null
     private var simulationJob: Job? = null
     private val managerScope = CoroutineScope(Dispatchers.Main)
 
     private var lastLocation: Location? = null
+
+    private val locationCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            val location = result.lastLocation ?: return
+            _currentDeviceLocation.value = Pair(location.latitude, location.longitude)
+
+            if (_sessionState.value.isPaused || !_sessionState.value.isTracking || _sessionState.value.isSimulating) return
+            processNewLocation(location.latitude, location.longitude)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun fetchInitialLocation() {
+        try {
+            fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+                if (loc != null) {
+                    _currentDeviceLocation.value = Pair(loc.latitude, loc.longitude)
+                }
+            }
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                .addOnSuccessListener { loc ->
+                    if (loc != null) {
+                        _currentDeviceLocation.value = Pair(loc.latitude, loc.longitude)
+                    }
+                }
+        } catch (_: Exception) {
+            // Permission or provider unavailable fallback
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun startTracking() {
@@ -51,11 +87,11 @@ class LocationTrackingManager(private val context: Context) : LocationListener {
         startTimer()
 
         try {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 2f, this)
-            } else if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000L, 2f, this)
-            }
+            val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
+                .setMinUpdateDistanceMeters(2f)
+                .build()
+
+            fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper())
         } catch (_: Exception) {
             // Permission or provider unavailable fallback
         }
@@ -75,7 +111,7 @@ class LocationTrackingManager(private val context: Context) : LocationListener {
         timerJob = null
         simulationJob = null
         try {
-            locationManager.removeUpdates(this)
+            fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (_: Exception) {}
         _sessionState.update { it.copy(isTracking = false, isPaused = false, isSimulating = false) }
     }
@@ -86,8 +122,9 @@ class LocationTrackingManager(private val context: Context) : LocationListener {
         startTimer()
 
         simulationJob = managerScope.launch {
-            var currentLat = -6.175392
-            var currentLng = 106.827153
+            val startPoint = _currentDeviceLocation.value ?: Pair(-6.175392, 106.827153)
+            var currentLat = startPoint.first
+            var currentLng = startPoint.second
             var angle = 0.0
 
             while (_sessionState.value.isTracking) {
@@ -101,16 +138,6 @@ class LocationTrackingManager(private val context: Context) : LocationListener {
             }
         }
     }
-
-    override fun onLocationChanged(location: Location) {
-        if (_sessionState.value.isPaused || !_sessionState.value.isTracking) return
-        processNewLocation(location.latitude, location.longitude)
-    }
-
-    @Deprecated("Deprecated in API 29")
-    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-    override fun onProviderEnabled(provider: String) {}
-    override fun onProviderDisabled(provider: String) {}
 
     private fun processNewLocation(lat: Double, lng: Double) {
         val currentPoints = _sessionState.value.routePoints.toMutableList()

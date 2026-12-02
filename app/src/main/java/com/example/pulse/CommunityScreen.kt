@@ -248,6 +248,9 @@ fun TopHeader(
                 placeholder = { Text("Cari berdasarkan nama atau konten...", color = TextGray) },
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = DarkCard,
+                    unfocusedTextColor = DarkCard,
+                    cursorColor = DarkCard,
                     focusedBorderColor = DarkCard,
                     unfocusedBorderColor = Color.LightGray
                 ),
@@ -393,6 +396,13 @@ fun PostCard(
                             value = editedCaption,
                             onValueChange = { editedCaption = it },
                             modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = DarkCard,
+                                unfocusedTextColor = DarkCard,
+                                cursorColor = DarkCard,
+                                focusedBorderColor = LimeGreen,
+                                unfocusedBorderColor = Color.LightGray
+                            ),
                             singleLine = false
                         )
                     },

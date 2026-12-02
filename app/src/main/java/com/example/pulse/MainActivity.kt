@@ -25,12 +25,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.pulse.ui.theme.LightBackground
 import com.example.pulse.ui.theme.PulseTheme
-import com.google.firebase.auth.FirebaseAuth
+import com.example.pulse.util.OsmConfigHelper
 
 // Aktivitas utama (Main Activity) yang akan dijalankan pertama kali saat aplikasi dibuka
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OsmConfigHelper.initOsmdroid(this)
         setContent {
             PulseTheme {
                 Surface(
@@ -51,6 +52,10 @@ fun PulseAppNavigation() {
     val context = LocalContext.current
     val application = context.applicationContext as Application
 
+    val viewModel: PulseViewModel = viewModel(
+        factory = PulseViewModelFactory(application)
+    )
+
     // Request Izin Runtime (ACTIVITY_RECOGNITION & POST_NOTIFICATIONS)
     val permissionsToRequest = remember {
         val list = mutableListOf<String>()
@@ -65,8 +70,20 @@ fun PulseAppNavigation() {
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        com.example.pulse.data.sensor.StepTrackingService.startService(context)
+    ) { permissions ->
+        val activityGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            permissions[Manifest.permission.ACTIVITY_RECOGNITION] == true ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        } else true
+
+        val notificationGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions[Manifest.permission.POST_NOTIFICATIONS] == true ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+
+        if (activityGranted && notificationGranted) {
+            com.example.pulse.data.sensor.StepTrackingService.startService(context)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -84,11 +101,7 @@ fun PulseAppNavigation() {
         }
     }
 
-    val viewModel: PulseViewModel = viewModel(
-        factory = PulseViewModelFactory(application)
-    )
-
-    val currentUser = remember { FirebaseAuth.getInstance().currentUser }
+    val currentUser = remember { viewModel.authRepository.currentUser }
     val initialDestination = remember(currentUser) {
         if (currentUser != null) "home" else "welcome"
     }

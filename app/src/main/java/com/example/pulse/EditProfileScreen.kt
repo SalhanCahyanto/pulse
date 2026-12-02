@@ -355,6 +355,11 @@ fun EditProfileScreen(
                             onValueChange = { oldPassword = it },
                             label = { Text("Password Lama") },
                             modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = DarkCard,
+                                unfocusedTextColor = DarkCard,
+                                cursorColor = DarkCard
+                            ),
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true
                         )
@@ -364,6 +369,11 @@ fun EditProfileScreen(
                             onValueChange = { newPassword = it },
                             label = { Text("Password Baru") },
                             modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = DarkCard,
+                                unfocusedTextColor = DarkCard,
+                                cursorColor = DarkCard
+                            ),
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true
                         )
@@ -515,6 +525,20 @@ fun EditProfileScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
                     ) {
                         Text("Tes Ringkasan Mingguan 📊", fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.seedDemoData()
+                            Toast.makeText(context, "Data demo 7 hari berhasil dibuat!", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
+                    ) {
+                        Text("Generate Data Demo 7 Hari 🚀", fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))

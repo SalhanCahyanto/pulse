@@ -1,7 +1,12 @@
 package com.example.pulse
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -15,31 +20,74 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.data.sensor.WorkoutSessionState
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LimeGreen
 import com.example.pulse.ui.theme.TextGray
+import com.example.pulse.util.OsmConfigHelper
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
+import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
 @Composable
 fun GpsRouteScreen(
     navController: NavController,
     viewModel: PulseViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val workoutSession = uiState.workoutSession
+    val currentDeviceLocation by viewModel.currentDeviceLocation.collectAsState()
+
+    val locationPermissionsToRequest = remember {
+        arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+    }
+
+    var isLocationPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        isLocationPermissionGranted = fineGranted || coarseGranted
+        if (isLocationPermissionGranted) {
+            viewModel.fetchInitialLocation()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!isLocationPermissionGranted) {
+            locationPermissionLauncher.launch(locationPermissionsToRequest)
+        } else {
+            viewModel.fetchInitialLocation()
+        }
+    }
 
     var offsetY by remember { mutableFloatStateOf(0f) }
     val minOffset = -220f
@@ -54,9 +102,11 @@ fun GpsRouteScreen(
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        // 1. LATAR BELAKANG: PETA CANVAS DARK MODE INTERAKTIF REAL-TIME
-        InteractiveDarkMapCanvas(
+        // 1. LATAR BELAKANG: PETA JALAN ASLI ESRI WORLD STREET MAP (OSMDROID)
+        OsmRouteMapView(
             routePoints = workoutSession.routePoints,
+            currentDeviceLocation = currentDeviceLocation,
+            isLocationPermissionGranted = isLocationPermissionGranted,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -74,6 +124,38 @@ fun GpsRouteScreen(
                 contentDescription = "Back",
                 tint = Color.White
             )
+        }
+
+        // Tampilan Peringatan Izin Lokasi jika belum diaktifkan
+        if (!isLocationPermissionGranted) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 16.dp, start = 80.dp, end = 20.dp)
+                    .clickable { locationPermissionLauncher.launch(locationPermissionsToRequest) },
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Black.copy(alpha = 0.85f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_map_pin),
+                        contentDescription = null,
+                        tint = LimeGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Izin lokasi belum diberikan. Ketuk untuk mengaktifkan.",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // 2. PANEL BAWAH (ACTIVE SESSION SHEET) YANG BISA DIGESER
@@ -114,98 +196,139 @@ fun GpsRouteScreen(
 }
 
 @Composable
-fun InteractiveDarkMapCanvas(
+fun OsmRouteMapView(
     routePoints: List<Pair<Double, Double>>,
+    currentDeviceLocation: Pair<Double, Double>? = null,
+    isLocationPermissionGranted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseRadius by infiniteTransition.animateFloat(
-        initialValue = 8f,
-        targetValue = 22f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseRadius"
-    )
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    Box(
-        modifier = modifier.background(Color(0xFF191C24))
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
+    LaunchedEffect(Unit) {
+        OsmConfigHelper.initOsmdroid(context)
+    }
 
-            // Background Grid Streets Styling
-            val gridColor = Color.White.copy(alpha = 0.04f)
-            val streetColor = Color(0xFF2A2E3B)
+    val mapView = remember {
+        OsmConfigHelper.initOsmdroid(context)
+        MapView(context).apply {
+            setTileSource(OsmConfigHelper.EsriWorldStreetMapTileSource)
+            setMultiTouchControls(true)
+            try {
+                tileProvider.clearTileCache()
+            } catch (_: Exception) {}
+            controller.setZoom(17.5)
+        }
+    }
 
-            // Draw pseudo street blocks
-            drawRoundRect(streetColor, Offset(w * 0.1f, h * 0.15f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.25f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
-            drawRoundRect(streetColor, Offset(w * 0.55f, h * 0.15f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.25f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
-            drawRoundRect(streetColor, Offset(w * 0.1f, h * 0.5f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.35f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
-            drawRoundRect(streetColor, Offset(w * 0.55f, h * 0.5f), androidx.compose.ui.geometry.Size(w * 0.35f, h * 0.35f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
-
-            if (routePoints.size > 1) {
-                val lats = routePoints.map { it.first }
-                val lngs = routePoints.map { it.second }
-                val minLat = lats.minOrNull() ?: -6.175
-                val maxLat = lats.maxOrNull() ?: -6.174
-                val minLng = lngs.minOrNull() ?: 106.827
-                val maxLng = lngs.maxOrNull() ?: 106.828
-
-                val latRange = (maxLat - minLat).coerceAtLeast(0.0001)
-                val lngRange = (maxLng - minLng).coerceAtLeast(0.0001)
-
-                val margin = 80f
-                val drawW = w - (margin * 2)
-                val drawH = h - (margin * 2) - 150f
-
-                val path = Path()
-                routePoints.forEachIndexed { idx, pt ->
-                    val x = margin + ((pt.second - minLng) / lngRange * drawW).toFloat()
-                    val y = margin + (drawH - ((pt.first - minLat) / latRange * drawH)).toFloat()
-
-                    if (idx == 0) {
-                        path.moveTo(x, y)
-                    } else {
-                        path.lineTo(x, y)
-                    }
-                }
-
-                // Draw Polyline Route
-                drawPath(
-                    path = path,
-                    color = LimeGreen,
-                    style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-
-                // Start Marker
-                val startPt = routePoints.first()
-                val startX = margin + ((startPt.second - minLng) / lngRange * drawW).toFloat()
-                val startY = margin + (drawH - ((startPt.first - minLat) / latRange * drawH)).toFloat()
-                drawCircle(color = LimeGreen, radius = 12f, center = Offset(startX, startY))
-                drawCircle(color = Color.Black, radius = 5f, center = Offset(startX, startY))
-
-                // End / Current Marker
-                val endPt = routePoints.last()
-                val endX = margin + ((endPt.second - minLng) / lngRange * drawW).toFloat()
-                val endY = margin + (drawH - ((endPt.first - minLat) / latRange * drawH)).toFloat()
-                drawCircle(color = LimeGreen.copy(alpha = 0.35f), radius = pulseRadius, center = Offset(endX, endY))
-                drawCircle(color = LimeGreen, radius = 10f, center = Offset(endX, endY))
-                drawCircle(color = Color.White, radius = 4f, center = Offset(endX, endY))
+    val myLocationOverlay = remember(mapView) {
+        MyLocationNewOverlay(GpsMyLocationProvider(context), mapView).apply {
+            if (isLocationPermissionGranted) {
+                enableMyLocation()
             }
         }
+    }
+
+    DisposableEffect(isLocationPermissionGranted, myLocationOverlay) {
+        if (isLocationPermissionGranted) {
+            myLocationOverlay.enableMyLocation()
+        } else {
+            myLocationOverlay.disableMyLocation()
+        }
+        onDispose {}
+    }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    mapView.onResume()
+                    if (isLocationPermissionGranted) myLocationOverlay.enableMyLocation()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    mapView.onPause()
+                    myLocationOverlay.disableMyLocation()
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onDetach()
+        }
+    }
+
+    LaunchedEffect(currentDeviceLocation, routePoints) {
+        val geoPoints = routePoints.map { GeoPoint(it.first, it.second) }
+        if (geoPoints.isNotEmpty()) {
+            mapView.controller.animateTo(geoPoints.last())
+        } else if (currentDeviceLocation != null) {
+            val devicePoint = GeoPoint(currentDeviceLocation.first, currentDeviceLocation.second)
+            mapView.controller.animateTo(devicePoint)
+        } else {
+            val defaultPoint = GeoPoint(-6.175392, 106.827153)
+            mapView.controller.setCenter(defaultPoint)
+        }
+    }
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { mapView },
+            modifier = Modifier.fillMaxSize(),
+            update = { map ->
+                map.overlays.clear()
+
+                if (isLocationPermissionGranted && !map.overlays.contains(myLocationOverlay)) {
+                    map.overlays.add(myLocationOverlay)
+                }
+
+                val geoPoints = routePoints.map { GeoPoint(it.first, it.second) }
+
+                if (geoPoints.isNotEmpty()) {
+                    val polyline = Polyline(map).apply {
+                        outlinePaint.color = android.graphics.Color.parseColor("#C3FF36") // LimeGreen
+                        outlinePaint.strokeWidth = 14f
+                        outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
+                        outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
+                        setPoints(geoPoints)
+                    }
+                    map.overlays.add(polyline)
+
+                    val startMarker = Marker(map).apply {
+                        position = geoPoints.first()
+                        title = "Start Point"
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    }
+                    map.overlays.add(startMarker)
+
+                    val currentMarker = Marker(map).apply {
+                        position = geoPoints.last()
+                        title = "Current Position"
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    }
+                    map.overlays.add(currentMarker)
+                } else if (currentDeviceLocation != null) {
+                    val devicePoint = GeoPoint(currentDeviceLocation.first, currentDeviceLocation.second)
+                    map.controller.setCenter(devicePoint)
+                } else {
+                    val defaultPoint = GeoPoint(-6.175392, 106.827153)
+                    map.controller.setCenter(defaultPoint)
+                }
+
+                map.invalidate()
+            }
+        )
 
         if (routePoints.isEmpty()) {
             Text(
                 text = "GPS READY • TAP START OR SIMULASI GPS",
-                color = LimeGreen.copy(alpha = 0.8f),
+                color = LimeGreen,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .background(DarkCard.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
@@ -357,7 +480,7 @@ fun ActiveSessionSheet(
                         onClick = onSimulateClick,
                         modifier = Modifier.weight(1f).height(50.dp),
                         shape = RoundedCornerShape(25.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
+                        colors = ButtonDefaults.buttonColors(contentColor = DarkCard)
                     ) {
                         Text("Simulasi GPS 🚀", fontWeight = FontWeight.Bold)
                     }

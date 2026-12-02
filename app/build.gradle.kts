@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -65,6 +66,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.3.0")
     // WorkManager
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // OSMDroid OpenStreetMap
+    implementation("org.osmdroid:osmdroid-android:6.1.18")
     // Firebase BoM, Auth, & Firestore
     implementation(platform("com.google.firebase:firebase-bom:33.9.0"))
     implementation("com.google.firebase:firebase-auth")

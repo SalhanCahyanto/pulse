@@ -179,6 +179,9 @@ fun InsightScreen(
                         placeholder = { Text("Tulis refleksi atau kondisi fisikmu hari ini...", color = TextGray) },
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = DarkCard,
+                            unfocusedTextColor = DarkCard,
+                            cursorColor = DarkCard,
                             focusedBorderColor = LimeGreen,
                             unfocusedBorderColor = Color.LightGray
                         )

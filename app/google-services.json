@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "596536797578",
+    "project_id": "pulse-ec813",
+    "storage_bucket": "pulse-ec813.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:596536797578:android:21dff65ee401785b27c073",
+        "android_client_info": {
+          "package_name": "com.example.pulse"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCocHN52ILJd3HIRCxtCw3etcrvVv4i6uU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -239,7 +239,7 @@ fun PostDetailScreen(
                             .fillMaxWidth()
                             .height(200.dp)
                     ) {
-                        InteractiveDarkMapCanvas(
+                        OsmRouteMapView(
                             routePoints = convertedRoutePoints,
                             modifier = Modifier.fillMaxSize()
                         )
