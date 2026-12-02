@@ -397,6 +397,14 @@ class PulseViewModel(
         }
     }
 
+    fun updateJournalNote(id: String, content: String) {
+        val uid = _uiState.value.uid
+        if (uid.isBlank() || id.isBlank()) return
+        viewModelScope.launch {
+            journalRepository.updateJournalNote(uid, id, content)
+        }
+    }
+
     fun deleteJournalNote(id: String) {
         val uid = _uiState.value.uid
         if (uid.isBlank()) return

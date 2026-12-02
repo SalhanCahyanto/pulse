@@ -60,6 +60,24 @@ class JournalRepository(
         }
     }
 
+    suspend fun updateJournalNote(uid: String, noteId: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (uid.isBlank() || noteId.isBlank()) return@withContext Result.failure(Exception("UID dan NoteId wajib diisi"))
+        try {
+            val words = content.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }.size
+            val updates = mapOf<String, Any>(
+                "content" to content,
+                "wordCount" to words,
+                "updatedAt" to System.currentTimeMillis()
+            )
+            firestore.collection("users").document(uid)
+                .collection("journal_notes").document(noteId)
+                .update(updates).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteJournalNote(uid: String, noteId: String): Result<Unit> = withContext(Dispatchers.IO) {
         if (uid.isBlank() || noteId.isBlank()) return@withContext Result.failure(Exception("UID dan NoteId wajib diisi"))
         try {

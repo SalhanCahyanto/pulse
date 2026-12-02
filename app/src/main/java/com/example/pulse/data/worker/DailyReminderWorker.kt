@@ -9,6 +9,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import com.example.pulse.R
+import com.example.pulse.data.sensor.StepSensorManager
+import com.example.pulse.util.ReminderPreferences
 
 // CoroutineWorker untuk menjadwalkan notifikasi pengingat olahraga harian lokal
 class DailyReminderWorker(
@@ -21,15 +23,25 @@ class DailyReminderWorker(
 
     override suspend fun doWork(): ListenableWorker.Result {
         try {
-            // Tampilkan notifikasi pengingat olahraga
-            showReminderNotification()
+            if (!ReminderPreferences.isReminderEnabled(context)) {
+                return ListenableWorker.Result.success()
+            }
+
+            val stepSensorManager = StepSensorManager(context)
+            val todaySteps = stepSensorManager.loadTodaySteps()
+            val dailyGoal = 10000
+
+            if (todaySteps < dailyGoal) {
+                val remaining = dailyGoal - todaySteps
+                showReminderNotification(remaining)
+            }
             return ListenableWorker.Result.success()
         } catch (e: Exception) {
             return ListenableWorker.Result.retry()
         }
     }
 
-    private fun showReminderNotification() {
+    private fun showReminderNotification(remainingSteps: Int) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -43,10 +55,11 @@ class DailyReminderWorker(
             notificationManager.createNotificationChannel(channel)
         }
 
+        val formattedRemaining = String.format("%,d", remainingSteps).replace(',', '.')
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_fire)
             .setContentTitle("Waktunya Berolahraga! 🏃‍♂️")
-            .setContentText("Target langkah Anda hari ini belum tercapai. Mari capai ritme sehatmu bersama SORA!")
+            .setContentText("Sisa $formattedRemaining langkah lagi untuk mencapai target hari ini! Mari selesaikan bersama SORA!")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .build()

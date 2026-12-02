@@ -2,7 +2,6 @@ package com.example.pulse
 
 import android.app.TimePickerDialog
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
@@ -52,6 +51,7 @@ import androidx.work.WorkManager
 import com.example.pulse.data.worker.DailyReminderWorker
 import com.example.pulse.ui.theme.*
 import com.example.pulse.util.NotificationHelper
+import com.example.pulse.util.ReminderPreferences
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -65,26 +65,27 @@ fun EditProfileScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Mengamati StateFlow dari PulseViewModel
     val uiState by viewModel.uiState.collectAsState()
 
-    // State lokal untuk menyimpan data inputan form
     var fullName by remember(uiState.fullName) { mutableStateOf(uiState.fullName) }
     var email by remember(uiState.email) { mutableStateOf(uiState.email) }
 
-    // State Dialog Change Password
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var oldPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var isChangingPassword by remember { mutableStateOf(false) }
 
-    // State Dialog Pengaturan Notifikasi & WorkManager
     var showNotificationDialog by remember { mutableStateOf(false) }
-    var isReminderEnabled by remember { mutableStateOf(true) }
-    var reminderHour by remember { mutableIntStateOf(18) }
-    var reminderMinute by remember { mutableIntStateOf(30) }
+    var isReminderEnabled by remember {
+        mutableStateOf(ReminderPreferences.isReminderEnabled(context))
+    }
+    var reminderHour by remember {
+        mutableIntStateOf(ReminderPreferences.getReminderHour(context))
+    }
+    var reminderMinute by remember {
+        mutableIntStateOf(ReminderPreferences.getReminderMinute(context))
+    }
 
-    // Photo Picker Launcher
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -94,13 +95,13 @@ fun EditProfileScreen(
         }
     }
 
-    // TimePickerDialog Asli Android
     val timePickerDialog = remember {
         TimePickerDialog(
             context,
             { _, h, m ->
                 reminderHour = h
                 reminderMinute = m
+                ReminderPreferences.saveReminderSettings(context, isReminderEnabled, h, m)
                 scheduleDailyReminder(context, isReminderEnabled, h, m)
             },
             reminderHour,
@@ -109,10 +110,8 @@ fun EditProfileScreen(
         )
     }
 
-    // State untuk scroll layar
     val scrollState = rememberScrollState()
 
-    // Container utama layar
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -123,7 +122,6 @@ fun EditProfileScreen(
             .padding(top = 24.dp, bottom = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // UI Bagian Header
         Text(
             text = "Edit Profile",
             style = MaterialTheme.typography.titleLarge,
@@ -133,7 +131,6 @@ fun EditProfileScreen(
         
         Spacer(modifier = Modifier.height(32.dp))
         
-        // UI Bagian Foto Profil
         Box(
             modifier = Modifier.size(100.dp)
         ) {
@@ -175,7 +172,6 @@ fun EditProfileScreen(
         
         Spacer(modifier = Modifier.height(48.dp))
         
-        // UI Form Input Data Pengguna
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start
@@ -258,7 +254,6 @@ fun EditProfileScreen(
 
         Spacer(modifier = Modifier.height(48.dp))
         
-        // UI Bagian Keamanan & Preferensi Akun
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start
@@ -323,7 +318,7 @@ fun EditProfileScreen(
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(
-                        text = "Notifications",
+                        text = "Notifications & Reminders",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Medium
@@ -339,7 +334,6 @@ fun EditProfileScreen(
             }
         }
 
-        // Dialog Ganti Password
         if (showChangePasswordDialog) {
             AlertDialog(
                 onDismissRequest = {
@@ -422,7 +416,6 @@ fun EditProfileScreen(
             )
         }
 
-        // Dialog Pengaturan Pengingat Olahraga Harian
         if (showNotificationDialog) {
             ModalBottomSheet(
                 onDismissRequest = { showNotificationDialog = false },
@@ -452,6 +445,7 @@ fun EditProfileScreen(
                             checked = isReminderEnabled,
                             onCheckedChange = {
                                 isReminderEnabled = it
+                                ReminderPreferences.saveReminderSettings(context, it, reminderHour, reminderMinute)
                                 scheduleDailyReminder(context, it, reminderHour, reminderMinute)
                             },
                             colors = SwitchDefaults.colors(checkedThumbColor = DarkCard, checkedTrackColor = LimeGreen)
@@ -477,7 +471,10 @@ fun EditProfileScreen(
                         Text("Ubah Jam", color = LimeGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Text("DEMO TES NOTIFIKASI NATIVE", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextGray)
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedButton(
                         onClick = {
@@ -487,19 +484,47 @@ fun EditProfileScreen(
                                 message = "Semangat! Mari bakar kalori dan capai target langkahmu hari ini! 🔥"
                             )
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(25.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(22.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
                     ) {
-                        Icon(painterResource(id = R.drawable.ic_bell), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Tes Notifikasi Sekarang", fontWeight = FontWeight.Bold)
+                        Text("Tes Notifikasi Pengingat", fontWeight = FontWeight.Bold)
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            NotificationHelper.showDailyStreakReminderNotification(context, uiState.streakDays)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
+                    ) {
+                        Text("Tes Pengingat Streak 🔥", fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            NotificationHelper.showWeeklySummaryNotification(context, uiState.todayDistanceKm, uiState.todayCaloriesKcal)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkCard)
+                    ) {
+                        Text("Tes Ringkasan Mingguan 📊", fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Button(
-                        onClick = { showNotificationDialog = false },
+                        onClick = {
+                            ReminderPreferences.saveReminderSettings(context, isReminderEnabled, reminderHour, reminderMinute)
+                            showNotificationDialog = false
+                            Toast.makeText(context, "Pengaturan WorkManager disimpan!", Toast.LENGTH_SHORT).show()
+                        },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard),
                         shape = RoundedCornerShape(25.dp)
@@ -512,7 +537,6 @@ fun EditProfileScreen(
         
         Spacer(modifier = Modifier.height(48.dp))
 
-        // Tombol Simpan Perubahan
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -536,7 +560,6 @@ fun EditProfileScreen(
         
         Spacer(modifier = Modifier.height(16.dp))
         
-        // Tombol Keluar Akun
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -602,7 +625,6 @@ fun UriProfileImage(
     }
 }
 
-// Fungsi Penjadwalan WorkManager Pengingat Olahraga Harian
 fun scheduleDailyReminder(context: Context, enabled: Boolean, hour: Int, minute: Int) {
     val workManager = WorkManager.getInstance(context)
     if (!enabled) {

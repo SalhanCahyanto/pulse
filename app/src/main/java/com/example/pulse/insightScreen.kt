@@ -1,6 +1,5 @@
 package com.example.pulse
 
-import androidx.navigation.NavController
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,9 +9,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,9 +31,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import com.example.pulse.data.model.JournalNote
 import com.example.pulse.ui.theme.*
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -42,29 +45,24 @@ fun InsightScreen(
     navController: NavController,
     viewModel: PulseViewModel = viewModel()
 ) {
-    // Mengamati StateFlow dari PulseViewModel
     val uiState by viewModel.uiState.collectAsState()
 
-    // State untuk kontrol ModalBottomSheet catatan harian
     var showBottomSheet by remember { mutableStateOf(false) }
-    var newNoteText by remember { mutableStateOf("") }
+    var editingNoteId by remember { mutableStateOf<String?>(null) }
+    var noteText by remember { mutableStateOf("") }
 
-    // Hitung jumlah kata secara otomatis saat pengguna mengetik
-    val wordCount = remember(newNoteText) {
-        if (newNoteText.isBlank()) 0
-        else newNoteText.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }.size
+    val wordCount = remember(noteText) {
+        if (noteText.isBlank()) 0
+        else noteText.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }.size
     }
 
-    // State untuk konfirmasi dialog hapus catatan
     var showDeleteDialogForId by remember { mutableStateOf<String?>(null) }
 
-    // Container utama untuk layar Insight
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LightBackground)
     ) {
-        // Lapisan Latar Belakang (Decorative background circle)
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -73,33 +71,67 @@ fun InsightScreen(
                 .background(Color(0xFFD3D8DD).copy(alpha = 0.7f), shape = CircleShape)
         )
 
-        // UI Lapisan Konten Utama yang bisa di-scroll secara vertikal
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                // Padding bawah ekstra untuk memberi ruang pada navigasi melayang (floating nav)
-                .padding(top = 48.dp, bottom = 120.dp), 
+                .padding(top = 48.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             InsightHeaderSection()
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Main Journal Card
             InsightCatatanHarianCard(
                 latestNote = uiState.journalNotes.firstOrNull(),
-                onAddNoteClick = { showBottomSheet = true },
-                onDeleteNoteClick = { noteId -> showDeleteDialogForId = noteId }
+                onAddNoteClick = {
+                    editingNoteId = null
+                    noteText = ""
+                    showBottomSheet = true
+                },
+                onEditNoteClick = { note ->
+                    editingNoteId = note.id
+                    noteText = note.content
+                    showBottomSheet = true
+                },
+                onDeleteNoteClick = { noteId ->
+                    showDeleteDialogForId = noteId
+                }
             )
+
+            // History List of Notes
+            if (uiState.journalNotes.size > 1) {
+                Text(
+                    text = "Riwayat Catatan Harian",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DarkCard
+                )
+                uiState.journalNotes.drop(1).forEach { note ->
+                    JournalHistoryCard(
+                        note = note,
+                        onEditClick = {
+                            editingNoteId = note.id
+                            noteText = note.content
+                            showBottomSheet = true
+                        },
+                        onDeleteClick = {
+                            showDeleteDialogForId = note.id
+                        }
+                    )
+                }
+            }
+
             InsightQuoteCard()
-            InsightBioRhythmCard()
+            InsightBioRhythmCard(stepsProgress = uiState.todaySteps.toFloat() / uiState.dailyStepGoal.coerceAtLeast(1000).toFloat())
         }
 
-        // Dialog Konfirmasi Hapus Catatan dari Room Database
         if (showDeleteDialogForId != null) {
             AlertDialog(
                 onDismissRequest = { showDeleteDialogForId = null },
                 title = { Text("Hapus Catatan Harian", fontWeight = FontWeight.Bold, color = DarkCard) },
-                text = { Text("Apakah Anda yakin ingin menghapus catatan harian ini secara permanen dari Room Database?", color = DarkCard) },
+                text = { Text("Apakah Anda yakin ingin menghapus catatan harian ini secara permanen dari Cloud Firestore?", color = DarkCard) },
                 confirmButton = {
                     Button(
                         onClick = {
@@ -120,7 +152,6 @@ fun InsightScreen(
             )
         }
 
-        // ModalBottomSheet interaktif untuk menambah/mengedit catatan harian
         if (showBottomSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showBottomSheet = false },
@@ -133,15 +164,15 @@ fun InsightScreen(
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        text = "Tambah Catatan Harian",
+                        text = if (editingNoteId == null) "Tambah Catatan Harian" else "Edit Catatan Harian",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = DarkCard
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     OutlinedTextField(
-                        value = newNoteText,
-                        onValueChange = { newNoteText = it },
+                        value = noteText,
+                        onValueChange = { noteText = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(140.dp),
@@ -166,35 +197,37 @@ fun InsightScreen(
                         )
                         Button(
                             onClick = {
-                                if (newNoteText.isNotBlank()) {
-                                    viewModel.addJournalNote(newNoteText)
-                                    newNoteText = ""
+                                if (noteText.isNotBlank()) {
+                                    if (editingNoteId == null) {
+                                        viewModel.addJournalNote(noteText)
+                                    } else {
+                                        viewModel.updateJournalNote(editingNoteId!!, noteText)
+                                    }
+                                    noteText = ""
+                                    editingNoteId = null
                                     showBottomSheet = false
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard),
                             shape = RoundedCornerShape(20.dp)
                         ) {
-                            Text("Simpan ke Room", fontWeight = FontWeight.Bold)
+                            Text("Simpan ke Cloud", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-        // Komponen Navigasi Bawah Melayang (Floating Bottom Nav) khusus layar Insight
         InsightFloatingBottomNav(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 32.dp, start = 24.dp, end = 24.dp),
-            // Fungsi navigasi: Kembali ke halaman utama (Home) saat diklik
             onNavigateHome = {
                 navController.navigate("home") {
                     popUpTo("home") { inclusive = false }
                     launchSingleTop = true
                 }
             },
-            // Fungsi navigasi: Berpindah ke halaman profil saat diklik
             onNavigateProfile = {
                 navController.navigate("profile") {
                     popUpTo("home") { inclusive = false }
@@ -205,7 +238,6 @@ fun InsightScreen(
     }
 }
 
-// UI Bagian Header (Menampilkan Judul Halaman Insight)
 @Composable
 fun InsightHeaderSection() {
     Column {
@@ -224,24 +256,23 @@ fun InsightHeaderSection() {
     }
 }
 
-// Card Konten: Daftar Catatan Harian Pengguna
 @Composable
 fun InsightCatatanHarianCard(
     latestNote: JournalNote? = null,
     onAddNoteClick: () -> Unit = {},
+    onEditNoteClick: (JournalNote) -> Unit = {},
     onDeleteNoteClick: (String) -> Unit = {}
 ) {
     val formattedTime = remember(latestNote) {
         if (latestNote != null) {
             SimpleDateFormat("EEE, hh:mm a", Locale.getDefault()).format(Date(latestNote.updatedAt))
-        } else "Today, 08:30 AM"
+        } else "Today"
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(LimeGreen, shape = RoundedCornerShape(24.dp))
-            .clickable { onAddNoteClick() }
             .padding(20.dp)
     ) {
         Column(
@@ -275,23 +306,41 @@ fun InsightCatatanHarianCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_pencil_line),
-                        contentDescription = "Edit Note",
-                        tint = DarkCard,
-                        modifier = Modifier.size(16.dp)
-                    )
+
                     if (latestNote != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        // Tombol Hapus Catatan dari Room Database (CRUD Delete)
+                        IconButton(
+                            onClick = { onEditNoteClick(latestNote) },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit Note",
+                                tint = DarkCard,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
                         IconButton(
                             onClick = { onDeleteNoteClick(latestNote.id) },
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Delete Note",
-                                tint = Color(0xFFD32F2F)
+                                tint = Color(0xFFD32F2F),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onAddNoteClick,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add Note",
+                                tint = DarkCard,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -302,10 +351,13 @@ fun InsightCatatanHarianCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(LightBackground, shape = RoundedCornerShape(16.dp))
+                    .clickable {
+                        if (latestNote != null) onEditNoteClick(latestNote) else onAddNoteClick()
+                    }
                     .padding(16.dp)
             ) {
                 Text(
-                    text = latestNote?.content ?: "Felt strong during morning cardio today. |\nResting heart rate is down to 58 bpm.\nReady to scale up strength training...",
+                    text = latestNote?.content ?: "Felt strong during morning cardio today.\nResting heart rate is down to 58 bpm.\nTap + to write a new reflection...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = DarkCard,
                     lineHeight = 22.sp
@@ -324,7 +376,7 @@ fun InsightCatatanHarianCard(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Saved to Room",
+                        text = "Synced to Cloud",
                         style = MaterialTheme.typography.bodySmall,
                         color = DarkCard,
                         fontWeight = FontWeight.Bold
@@ -342,9 +394,59 @@ fun InsightCatatanHarianCard(
     }
 }
 
-// Card Konten: Menampilkan Kutipan Motivasi (Quote)
+@Composable
+fun JournalHistoryCard(
+    note: JournalNote,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    val timeFormatted = remember(note.updatedAt) {
+        SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(note.updatedAt))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(DarkCard, shape = RoundedCornerShape(16.dp))
+            .padding(16.dp)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(timeFormatted, color = LimeGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row {
+                    IconButton(onClick = onEditClick, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(onClick = onDeleteClick, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFE53935), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(note.content, color = Color.White, fontSize = 13.sp, maxLines = 3)
+        }
+    }
+}
+
 @Composable
 fun InsightQuoteCard() {
+    val quotes = remember {
+        listOf(
+            "“The only bad workout is the one that didn't happen.”" to "UNKNOWN AUTHOR",
+            "“Your body can stand almost anything. It's your mind that you have to convince.”" to "FITNESS MOTIVATION",
+            "“Small daily improvements over time lead to stunning results.”" to "ROBIN SHARMA",
+            "“Consistency is what transforms average into excellence.”" to "ATHLETE QUOTE"
+        )
+    }
+
+    val dayOfYear = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+    val (quoteText, author) = remember(dayOfYear) { quotes[dayOfYear % quotes.size] }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -353,7 +455,7 @@ fun InsightQuoteCard() {
     ) {
         Column {
             Text(
-                text = "“The only bad workout is the one that didn't happen.”",
+                text = quoteText,
                 style = MaterialTheme.typography.titleLarge,
                 fontStyle = FontStyle.Italic,
                 color = DarkCard,
@@ -369,7 +471,7 @@ fun InsightQuoteCard() {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "UNKNOWN AUTHOR",
+                    text = author,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = DarkCard
@@ -379,9 +481,10 @@ fun InsightQuoteCard() {
     }
 }
 
-// Card Konten: Grafik Bio-Rhythm Flow menggunakan Canvas
 @Composable
-fun InsightBioRhythmCard() {
+fun InsightBioRhythmCard(stepsProgress: Float = 0.5f) {
+    val clampedProgress = stepsProgress.coerceIn(0.1f, 1f)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -397,7 +500,7 @@ fun InsightBioRhythmCard() {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Abstract geometric synthesis of daily exertion",
+                text = "Dynamic geometric synthesis of daily exertion (${(clampedProgress * 100).toInt()}% Goal)",
                 style = MaterialTheme.typography.bodySmall,
                 color = DarkCard
             )
@@ -414,18 +517,16 @@ fun InsightBioRhythmCard() {
                     val w = size.width
                     val h = size.height
 
-                    // Background geometric lines (subtle)
                     drawLine(
                         color = Color.LightGray.copy(alpha = 0.2f),
                         start = Offset(w * 0.25f, 0f),
                         end = Offset(w * 0.6f, h),
                         strokeWidth = 2f
                     )
-                    
-                    // Triangle outline on the right
+
                     val path = Path().apply {
                         moveTo(w * 0.7f, h * 0.8f)
-                        lineTo(w * 0.85f, h * 0.2f)
+                        lineTo(w * 0.85f, h * (1f - clampedProgress * 0.8f))
                         lineTo(w * 0.95f, h * 0.9f)
                         close()
                     }
@@ -435,28 +536,25 @@ fun InsightBioRhythmCard() {
                         style = Stroke(width = 2f, join = StrokeJoin.Round)
                     )
 
-                    // Square outline on the left
                     drawRect(
                         color = LimeGreen,
                         topLeft = Offset(w * 0.08f, h * 0.5f),
-                        size = Size(w * 0.15f, w * 0.15f),
+                        size = Size(w * 0.15f * clampedProgress, w * 0.15f * clampedProgress),
                         style = Stroke(width = 2f)
                     )
 
-                    // Main diagonal LimeGreen line
                     drawLine(
                         color = LimeGreen,
                         start = Offset(0f, h * 0.85f),
-                        end = Offset(w, h * 0.1f),
+                        end = Offset(w * clampedProgress, h * (0.9f - clampedProgress * 0.8f)),
                         strokeWidth = 4f,
                         cap = StrokeCap.Round
                     )
-                    
-                    // Small dot in the middle
+
                     drawCircle(
                         color = LimeGreen,
                         radius = 6f,
-                        center = Offset(w * 0.48f, h * 0.49f) // Approximating intersection
+                        center = Offset(w * clampedProgress * 0.6f, h * 0.5f)
                     )
                 }
             }
@@ -464,7 +562,6 @@ fun InsightBioRhythmCard() {
     }
 }
 
-// UI Komponen Pembantu: Kotak Bar Navigasi Bawah
 @Composable
 fun InsightFloatingBottomNav(
     modifier: Modifier = Modifier,
@@ -486,13 +583,11 @@ fun InsightFloatingBottomNav(
     }
 }
 
-// UI Komponen Pembantu: Tombol Ikon Individual di Bar Navigasi
 @Composable
 fun InsightNavItem(iconRes: Int, label: String, isSelected: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        // Menangani aksi klik pada ikon navigasi
         modifier = Modifier.clickable { onClick() }
     ) {
         val backgroundColor = if (isSelected) LightBackground else Color.Transparent

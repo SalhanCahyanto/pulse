@@ -1,10 +1,13 @@
 package com.example.pulse.util
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.pulse.R
 
 // Kelas Pembantu Utilitas Notifikasi Native Android untuk SORA
@@ -16,6 +19,13 @@ object NotificationHelper {
     private const val NOTIFICATION_ID_GOAL = 3004
     private const val NOTIFICATION_ID_STREAK = 3005
     private const val NOTIFICATION_ID_WEEKLY = 3006
+
+    private fun canSendNotification(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
 
     private fun createChannelIfNeeded(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -33,6 +43,7 @@ object NotificationHelper {
 
     // 1. Goal Achieved Notification (Pencapaian Target Harian)
     fun showGoalAchievedNotification(context: Context, userName: String, goalType: String = "Langkah") {
+        if (!canSendNotification(context)) return
         createChannelIfNeeded(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -49,6 +60,7 @@ object NotificationHelper {
 
     // 2. Daily Reminder & Streak Saver Notification
     fun showDailyStreakReminderNotification(context: Context, streakDays: Int) {
+        if (!canSendNotification(context)) return
         createChannelIfNeeded(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -65,6 +77,7 @@ object NotificationHelper {
 
     // 3. Weekly Summary Notification
     fun showWeeklySummaryNotification(context: Context, totalDistanceKm: Double, totalCaloriesKcal: Int) {
+        if (!canSendNotification(context)) return
         createChannelIfNeeded(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -85,6 +98,7 @@ object NotificationHelper {
         title: String = "SORA - Pengingat Olahraga 🏃‍♂️",
         message: String = "Semangat! Mari capai target langkah dan bakar kalorimu hari ini! 🔥"
     ) {
+        if (!canSendNotification(context)) return
         createChannelIfNeeded(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 

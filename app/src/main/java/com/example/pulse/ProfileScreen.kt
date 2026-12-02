@@ -1,5 +1,6 @@
 package com.example.pulse
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +23,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.data.sensor.FitnessCalculator
 import com.example.pulse.ui.theme.*
@@ -32,16 +33,13 @@ fun ProfileScreen(
     navController: NavController,
     viewModel: PulseViewModel = viewModel()
 ) {
-    // Mengamati StateFlow dari PulseViewModel
     val uiState by viewModel.uiState.collectAsState()
 
-    // Container utama layar dengan background terang
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LightBackground)
     ) {
-        // UI Lapisan Latar Belakang (Lingkaran abu-abu transparan di pojok kanan atas)
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -50,17 +48,14 @@ fun ProfileScreen(
                 .background(Color(0xFFD3D8DD).copy(alpha = 0.7f), shape = CircleShape)
         )
 
-        // UI Lapisan Konten Utama yang bisa di-scroll
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                // Padding ekstra di bawah agar konten tidak tertutup navigasi melayang (bottom nav)
                 .padding(top = 48.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // UI Bagian Header (Judul Halaman Profile)
             Text(
                 text = "My Profile",
                 style = MaterialTheme.typography.titleLarge,
@@ -70,29 +65,31 @@ fun ProfileScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             
-            // Kartu Profil Pengguna. Bisa diklik untuk berpindah ke halaman edit profil.
             UserProfileCard(
                 fullName = uiState.fullName,
+                photoUri = uiState.photoUri,
                 userLevel = uiState.userLevel,
                 onClick = { navController.navigate("edit_profile") }
             )
 
-            // Kartu Inovasi: Smart Health Insight (BMI, BMR, & Rekomendasi Personal)
-            SmartHealthInsightCard(uiState = uiState)
+            SmartHealthInsightCard(
+                uiState = uiState,
+                onApplyRecommendation = { recSteps, recKcal ->
+                    viewModel.updateStepGoal(recSteps)
+                    viewModel.updateMoveGoal(recKcal)
+                }
+            )
             
-            // Kartu Detail Kesehatan. Bisa diklik untuk berpindah ke halaman edit detail kesehatan.
             HealthDetailsCard(
                 uiState = uiState,
                 onEditClick = { navController.navigate("edit_health") }
             )
             
-            // Kartu Target Bergerak (Move Goals). Bisa diklik untuk berpindah ke halaman edit move goals.
             MoveGoalsCard(
                 dailyCalorieGoal = uiState.dailyCalorieGoal,
                 onEditClick = { navController.navigate("edit_move_goal") }
             )
 
-            // Tombol Inovasi: Ekspor Ringkasan Aktivitas (Android Share Sheet / Report)
             val context = LocalContext.current
             Button(
                 onClick = {
@@ -144,19 +141,16 @@ fun ProfileScreen(
             }
         }
 
-        // Komponen Navigasi Bawah Melayang (Floating Bottom Nav) khusus layar Profil
         ProfileBottomNav(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 32.dp, start = 24.dp, end = 24.dp),
-            // Fungsi navigasi untuk kembali ke halaman Dashboard utama
             onNavigateHome = {
                 navController.navigate("home") {
                     popUpTo("home") { inclusive = false }
                     launchSingleTop = true
                 }
             },
-            // Fungsi navigasi untuk pindah ke halaman Insight
             onNavigateInsight = {
                 navController.navigate("insight") {
                     popUpTo("home") { inclusive = false }
@@ -167,10 +161,10 @@ fun ProfileScreen(
     }
 }
 
-// UI Komponen: Kartu Profil Pengguna (Menampilkan foto, nama, status aktif, dan level dinamis)
 @Composable
 fun UserProfileCard(
     fullName: String = "Naip",
+    photoUri: String = "",
     userLevel: Int = 12,
     onClick: () -> Unit = {}
 ) {
@@ -179,20 +173,29 @@ fun UserProfileCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(DarkCard)
-            // Menangani aksi saat kartu ini diklik
             .clickable { onClick() }
             .padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // UI Placeholder Gambar Profil Pengguna (Profile Image Placeholder)
             Box(modifier = Modifier.size(72.dp)) {
                 Box(
                     modifier = Modifier
                         .size(68.dp)
                         .background(Color.Gray, shape = CircleShape)
-                        .clip(CircleShape)
-                )
-                // UI Badge Verifikasi Level/Akun (Checkmark di pojok kanan bawah foto)
+                        .clip(CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (photoUri.isNotBlank()) {
+                        UriProfileImage(uriString = photoUri, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Text(
+                            text = fullName.take(1).uppercase().ifBlank { "U" },
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 28.sp
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(20.dp)
@@ -218,13 +221,12 @@ fun UserProfileCard(
                     color = Color.White
                 )
                 Text(
-                    text = "Active since March 2024",
+                    text = "Active member",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextGray
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 
-                // UI Badge Level Pengguna Dinamis (Misal: LEVEL 12)
                 Box(
                     modifier = Modifier
                         .background(DarkBackground, shape = RoundedCornerShape(12.dp))
@@ -251,12 +253,15 @@ fun UserProfileCard(
     }
 }
 
-// UI Komponen Inovasi: Kartu Smart Health Insight (BMI, BMR, & Rekomendasi Target Personal)
 @Composable
-fun SmartHealthInsightCard(uiState: UserProfileUiState) {
+fun SmartHealthInsightCard(
+    uiState: UserProfileUiState,
+    onApplyRecommendation: (Int, Int) -> Unit = { _, _ -> }
+) {
     val (recSteps, recKcal) = remember(uiState.bmi) {
         FitnessCalculator.getPersonalizedRecommendation(uiState.bmi)
     }
+    val context = LocalContext.current
 
     Box(
         modifier = Modifier
@@ -320,18 +325,31 @@ fun SmartHealthInsightCard(uiState: UserProfileUiState) {
                     .background(Color(0xFF2D3C2C), RoundedCornerShape(16.dp))
                     .padding(12.dp)
             ) {
-                Text(
-                    text = "💡 Rekomendasi Personal: ${String.format("%,d", recSteps).replace(',', '.')} langkah & $recKcal kcal / hari berdasarkan kondisi fisikmu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LimeGreen,
-                    fontWeight = FontWeight.Medium
-                )
+                Column {
+                    Text(
+                        text = "💡 Rekomendasi Personal: ${String.format("%,d", recSteps).replace(',', '.')} langkah & $recKcal kcal / hari berdasarkan kondisi fisikmu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LimeGreen,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            onApplyRecommendation(recSteps, recKcal)
+                            Toast.makeText(context, "Target direkomendasikan diterapkan! ($recSteps langkah, $recKcal kcal)", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LimeGreen, contentColor = DarkCard),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().height(36.dp)
+                    ) {
+                        Text("Terapkan Rekomendasi 🎯", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
             }
         }
     }
 }
 
-// UI Komponen: Kartu Detail Kesehatan (Menampilkan info biometrik dasar)
 @Composable
 fun HealthDetailsCard(
     uiState: UserProfileUiState = UserProfileUiState(),
@@ -344,7 +362,6 @@ fun HealthDetailsCard(
             .padding(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            // UI Baris Header (Judul "Health Details" dan tombol Edit)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -366,12 +383,10 @@ fun HealthDetailsCard(
                     )
                 }
                 
-                // UI Tombol Edit (Kecil di pojok kanan)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF2D3C2C))
-                        // Menangani aksi ketika tombol edit diklik
                         .clickable { onEditClick() }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -393,7 +408,6 @@ fun HealthDetailsCard(
                 }
             }
 
-            // UI Grid Statistik (Berisi 4 data: Tanggal Lahir, Jenis Kelamin, Tinggi, Berat)
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     HealthDetailItem(
@@ -428,7 +442,6 @@ fun HealthDetailsCard(
     }
 }
 
-// UI Komponen Pembantu: Untuk menampilkan satu elemen statistik di dalam HealthDetailsCard
 @Composable
 fun HealthDetailItem(iconRes: Int, label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
@@ -456,7 +469,6 @@ fun HealthDetailItem(iconRes: Int, label: String, value: String, modifier: Modif
     }
 }
 
-// UI Komponen: Kartu Target Pergerakan Harian (Move Goals)
 @Composable
 fun MoveGoalsCard(
     dailyCalorieGoal: Int = 450,
@@ -469,7 +481,6 @@ fun MoveGoalsCard(
             .padding(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            // UI Baris Header (Judul "Daily Move Goals" dan tombol edit)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -491,12 +502,10 @@ fun MoveGoalsCard(
                     )
                 }
                 
-                // UI Tombol Edit
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF2D3C2C))
-                        // Menangani aksi saat tombol edit ini diklik
                         .clickable { onEditClick() }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -518,7 +527,6 @@ fun MoveGoalsCard(
                 }
             }
 
-            // UI Baris Konten: Menampilkan jumlah target kalori dan Ikon Api
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -558,7 +566,6 @@ fun MoveGoalsCard(
     }
 }
 
-// UI Komponen Pembantu: Kotak Navigasi Bawah Mengambang (Floating Bottom Nav) khusus layar Profil
 @Composable
 fun ProfileBottomNav(
     modifier: Modifier = Modifier,
@@ -595,13 +602,11 @@ fun ProfileBottomNav(
     }
 }
 
-// UI Komponen Pembantu: Tombol Ikon Individual di Bar Navigasi
 @Composable
 fun ProfileNavItem(iconRes: Int, label: String, isSelected: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        // Logika fungsi klik saat ikon navigasi ditekan
         modifier = Modifier.clickable { onClick() }
     ) {
         val backgroundColor = if (isSelected) Color.White else Color.Transparent
