@@ -5,6 +5,7 @@ data class UserProfile(
     val fullName: String = "",
     val email: String = "",
     val photoUri: String = "",
+    val photoBase64: String = "",
     val birthDate: String = "",
     val gender: String = "Male",
     val heightCm: Int = 175,

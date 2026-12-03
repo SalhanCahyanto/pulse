@@ -179,24 +179,12 @@ fun UserProfileCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(72.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(68.dp)
-                        .background(Color.Gray, shape = CircleShape)
-                        .clip(CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (photoUri.isNotBlank()) {
-                        UriProfileImage(uriString = photoUri, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Text(
-                            text = fullName.take(1).uppercase().ifBlank { "U" },
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 28.sp
-                        )
-                    }
-                }
+                    com.example.pulse.ui.components.UserAvatar(
+                        photoUri = photoUri,
+                        name = fullName,
+                        size = 68.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 Box(
                     modifier = Modifier
                         .size(20.dp)

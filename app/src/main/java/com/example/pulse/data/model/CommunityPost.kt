@@ -4,6 +4,7 @@ data class CommunityPost(
     val id: String = "",
     val authorId: String = "",
     val authorName: String = "",
+    val authorPhotoBase64: String = "",
     val content: String = "",
     val distanceText: String = "",
     val paceText: String = "",

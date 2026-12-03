@@ -90,8 +90,16 @@ fun EditProfileScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            viewModel.updatePhotoUri(uri.toString())
-            Toast.makeText(context, "Foto profil berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+            val uid = uiState.uid
+            if (uid.isNotBlank()) {
+                val pair = com.example.pulse.util.ProfileImageHelper.saveProfilePhotoToLocalAndBase64(context, uid, uri)
+                if (pair != null) {
+                    viewModel.updatePhotoUri(pair.first, pair.second)
+                    Toast.makeText(context, "Foto profil berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal memproses foto profil", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -141,8 +149,10 @@ fun EditProfileScreen(
                     .clip(CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                UriProfileImage(
-                    uriString = uiState.photoUri,
+                com.example.pulse.ui.components.UserAvatar(
+                    photoUri = uiState.photoUri,
+                    name = uiState.fullName,
+                    size = 100.dp,
                     modifier = Modifier.fillMaxSize()
                 )
             }

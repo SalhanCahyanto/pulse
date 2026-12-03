@@ -36,6 +36,7 @@ data class UserProfileUiState(
     val fullName: String = "",
     val email: String = "",
     val photoUri: String = "",
+    val photoBase64: String = "",
     val birthDate: String = "",
     val gender: String = "Male",
     val heightCm: String = "175",
@@ -85,6 +86,7 @@ class PulseViewModel(
     private val _activeUid = MutableStateFlow<String?>(authRepository.currentUid)
 
     private var userCollectionJobs: MutableList<Job> = mutableListOf()
+    private var communityJobs: MutableList<Job> = mutableListOf()
 
     private val knownLikesMap = mutableMapOf<String, Set<String>>()
     private val knownCommentsCountMap = mutableMapOf<String, Int>()
@@ -136,6 +138,8 @@ class PulseViewModel(
         }
         userCollectionJobs.forEach { it.cancel() }
         userCollectionJobs.clear()
+        communityJobs.forEach { it.cancel() }
+        communityJobs.clear()
 
         knownLikesMap.clear()
         knownCommentsCountMap.clear()
@@ -148,6 +152,8 @@ class PulseViewModel(
     private fun handleUserLoggedIn(uid: String) {
         userCollectionJobs.forEach { it.cancel() }
         userCollectionJobs.clear()
+        communityJobs.forEach { it.cancel() }
+        communityJobs.clear()
 
         knownLikesMap.clear()
         knownCommentsCountMap.clear()
@@ -228,14 +234,14 @@ class PulseViewModel(
                 _uiState.update { it.copy(communityPosts = posts) }
             }
         }
-        userCollectionJobs.add(communityPostsJob)
+        communityJobs.add(communityPostsJob)
 
         val onlineUsersJob = viewModelScope.launch {
             communityRepository.getOnlineUsersCountFlow().collectLatest { count ->
                 _uiState.update { it.copy(onlineUsersCount = count) }
             }
         }
-        userCollectionJobs.add(onlineUsersJob)
+        communityJobs.add(onlineUsersJob)
 
         observeUserData(uid)
     }
@@ -303,6 +309,7 @@ class PulseViewModel(
                             fullName = profile.fullName,
                             email = profile.email,
                             photoUri = profile.photoUri,
+                            photoBase64 = profile.photoBase64,
                             birthDate = profile.birthDate,
                             gender = profile.gender,
                             heightCm = profile.heightCm.toString(),
@@ -526,12 +533,12 @@ class PulseViewModel(
         }
     }
 
-    fun updatePhotoUri(photoUri: String) {
+    fun updatePhotoUri(photoUri: String, photoBase64: String) {
         val uid = _uiState.value.uid
         if (uid.isBlank()) return
-        _uiState.update { it.copy(photoUri = photoUri) }
+        _uiState.update { it.copy(photoUri = photoUri, photoBase64 = photoBase64) }
         viewModelScope.launch {
-            userRepository.updatePhotoUri(uid, photoUri)
+            userRepository.updatePhotoUri(uid, photoUri, photoBase64)
         }
     }
 

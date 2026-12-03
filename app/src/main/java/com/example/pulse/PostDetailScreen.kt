@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.data.model.CommunityPost
 import com.example.pulse.data.model.PostComment
+import com.example.pulse.ui.components.UserAvatar
 import com.example.pulse.ui.theme.DarkCard
 import com.example.pulse.ui.theme.LimeGreen
 import com.example.pulse.ui.theme.TextGray
@@ -153,6 +154,7 @@ fun PostDetailScreen(
                                         val newComment = PostComment(
                                             authorId = uiState.uid,
                                             authorName = uiState.fullName,
+                                            authorPhotoBase64 = uiState.photoBase64,
                                             text = textToSend,
                                             createdAt = System.currentTimeMillis()
                                         )
@@ -183,20 +185,12 @@ fun PostDetailScreen(
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Gray),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = post.authorName.take(1).uppercase().ifBlank { "U" },
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 18.sp
-                        )
-                    }
+                    UserAvatar(
+                        photoUri = null,
+                        photoBase64 = post.authorPhotoBase64,
+                        name = post.authorName,
+                        size = 48.dp
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(post.authorName.ifBlank { "Anonymous Runner" }, fontWeight = FontWeight.Bold, color = DarkCard, fontSize = 16.sp)
@@ -348,7 +342,7 @@ fun PostDetailScreen(
                     name = comment.authorName.ifBlank { "User" },
                     time = "Just now",
                     text = comment.text,
-                    initial = comment.authorName.take(1).uppercase().ifBlank { "U" },
+                    photoBase64 = comment.authorPhotoBase64,
                     isOwnComment = isOwnComment,
                     onDelete = {
                         viewModel.deleteComment(post.id, comment.id)
@@ -364,7 +358,7 @@ fun CommentItem(
     name: String,
     time: String,
     text: String,
-    initial: String,
+    photoBase64: String?,
     isOwnComment: Boolean = false,
     onDelete: () -> Unit = {}
 ) {
@@ -374,14 +368,12 @@ fun CommentItem(
             .padding(bottom = 16.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .background(Color(0xFFF3F4F6), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(initial, fontWeight = FontWeight.Bold, color = DarkCard)
-        }
+        UserAvatar(
+            photoUri = null,
+            photoBase64 = photoBase64,
+            name = name,
+            size = 36.dp
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

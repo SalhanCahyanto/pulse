@@ -40,7 +40,7 @@ class StatsAndStreakLogicTest {
             DailyActivity(dateKey = todayStr, steps = 10000, distanceKm = 7.2, caloriesKcal = 450)
         )
 
-        val weekItems = StatsAggregator.getWeekData(activities)
+        val weekItems = StatsAggregator.getWeekData(activities, 10000, 7.2, 450)
         val summary = StatsAggregator.calculateSummary(weekItems)
 
         assertEquals(7, weekItems.size)

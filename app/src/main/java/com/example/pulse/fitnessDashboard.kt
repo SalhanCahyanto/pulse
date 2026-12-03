@@ -279,9 +279,12 @@ fun CommunitySection(navController: NavController, uiState: UserProfileUiState) 
 
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(40.dp).background(Color.Gray, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(painter = painterResource(id = R.drawable.ic_user), contentDescription = null, tint = Color.White)
-                    }
+                    com.example.pulse.ui.components.UserAvatar(
+                        photoUri = null,
+                        photoBase64 = latestPost.authorPhotoBase64,
+                        name = latestPost.authorName,
+                        size = 40.dp
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(latestPost.authorName.ifBlank { "Anonymous Runner" }, fontWeight = FontWeight.Bold, color = DarkCard)

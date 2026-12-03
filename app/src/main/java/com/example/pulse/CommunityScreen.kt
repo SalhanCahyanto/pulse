@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.pulse.data.model.CommunityPost
+import com.example.pulse.ui.components.UserAvatar
 import com.example.pulse.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -356,20 +357,12 @@ fun PostCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.Gray),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = post.authorName.take(1).uppercase().ifBlank { "U" },
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 18.sp
-                    )
-                }
+                UserAvatar(
+                    photoUri = null,
+                    photoBase64 = post.authorPhotoBase64,
+                    name = post.authorName,
+                    size = 48.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = post.authorName.ifBlank { "Anonymous Runner" }, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.Black)

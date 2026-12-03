@@ -36,15 +36,15 @@ fun DistanceDetailScreen(
     var selectedTab by remember { mutableStateOf("Week") }
 
     val todayAct = remember(uiState.allActivities) {
-        uiState.allActivities.find { it.dateKey.isNotEmpty() }
+         uiState.allActivities.find { it.dateKey.isNotEmpty() }
     }
 
-    val chartItems = remember(selectedTab, uiState.allActivities) {
+    val chartItems = remember(selectedTab, uiState.allActivities, uiState.todayDistanceKm) {
         when (selectedTab) {
-            "Day" -> StatsAggregator.getDayData(todayAct)
-            "Month" -> StatsAggregator.getMonthData(uiState.allActivities)
-            "Year" -> StatsAggregator.getYearData(uiState.allActivities)
-            else -> StatsAggregator.getWeekData(uiState.allActivities)
+            "Day" -> StatsAggregator.getDayData(todayAct, uiState.todaySteps, uiState.todayDistanceKm, uiState.todayCaloriesKcal)
+            "Month" -> StatsAggregator.getMonthData(uiState.allActivities, uiState.todaySteps, uiState.todayDistanceKm, uiState.todayCaloriesKcal)
+            "Year" -> StatsAggregator.getYearData(uiState.allActivities, uiState.todaySteps, uiState.todayDistanceKm, uiState.todayCaloriesKcal)
+            else -> StatsAggregator.getWeekData(uiState.allActivities, uiState.todaySteps, uiState.todayDistanceKm, uiState.todayCaloriesKcal)
         }
     }
 

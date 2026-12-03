@@ -95,6 +95,7 @@ fun ShareRouteScreen(
                         val newPost = CommunityPost(
                             authorId = uiState.uid,
                             authorName = uiState.fullName,
+                            authorPhotoBase64 = uiState.photoBase64,
                             content = caption.ifBlank { "Just finished my workout! Feeling great 💪" },
                             distanceText = distStr,
                             paceText = paceStr,
@@ -123,20 +124,11 @@ fun ShareRouteScreen(
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(DarkCard),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = uiState.fullName.take(1).uppercase().ifBlank { "U" },
-                        fontWeight = FontWeight.Bold,
-                        color = LimeGreen,
-                        fontSize = 20.sp
-                    )
-                }
+                com.example.pulse.ui.components.UserAvatar(
+                    photoUri = uiState.photoUri,
+                    name = uiState.fullName,
+                    size = 48.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(text = uiState.fullName, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkCard)
