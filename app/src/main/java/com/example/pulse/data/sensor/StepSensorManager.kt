@@ -5,7 +5,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +13,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.sqrt
 
-// Singleton Manajer Sensor Langkah Hardware dengan penanganan offset harian, fallback akselerometer, mode simulasi, & pemisahan UID
+// Singleton Manajer Sensor Langkah Hardware dengan filter anti-false-step, filter cadence, buffer konfirmasi, & mode simulasi
 class StepSensorManager private constructor(private val context: Context) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -31,9 +30,14 @@ class StepSensorManager private constructor(private val context: Context) : Sens
 
     private var currentUid: String = ""
 
-    private var lastAccelStepTime = 0L
-    private val accelThreshold = 12.5f
-    private val accelCooldownMs = 300L
+    // Filter Cadence & Buffer Konfirmasi Langkah (Anti-Gerakan Tangan Sesaat)
+    private var lastStepTimestamp = 0L
+    private var pendingStepBuffer = 0
+    private var lastRawHardwareSteps = -1
+
+    // Low-Pass Filter untuk isolasi gravitasi pada Akselerometer Fallback
+    private val gravity = FloatArray(3)
+    private val alpha = 0.8f
 
     init {
         loadTodaySteps()
@@ -89,6 +93,9 @@ class StepSensorManager private constructor(private val context: Context) : Sens
         val lastDate = prefs.getString(lastDateKey, "") ?: ""
 
         if (lastDate != todayDate) {
+            lastStepTimestamp = 0L
+            pendingStepBuffer = 0
+            lastRawHardwareSteps = -1
             prefs.edit()
                 .putString(lastDateKey, todayDate)
                 .putInt(offsetKey, -1)
@@ -129,6 +136,9 @@ class StepSensorManager private constructor(private val context: Context) : Sens
     fun resetUserSensorState() {
         currentUid = ""
         _stepCountState.value = 0
+        lastStepTimestamp = 0L
+        pendingStepBuffer = 0
+        lastRawHardwareSteps = -1
     }
 
     // Refresh listener sensor saat izin runtime baru saja diberikan oleh pengguna
@@ -137,25 +147,18 @@ class StepSensorManager private constructor(private val context: Context) : Sens
         startListening()
     }
 
-    // Memulai pemantauan sensor secara instan tanpa delay batching (SENSOR_DELAY_FASTEST, maxReportLatencyUs = 0)
+    // Memulai pemantauan sensor dengan prioritas tunggal & membatalkan listener ganda
     fun startListening() {
+        stopListening()
         when {
             stepCounterSensor != null -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                    sensorManager.registerListener(this, stepCounterSensor, SensorManager.SENSOR_DELAY_FASTEST, 0)
-                } else {
-                    sensorManager.registerListener(this, stepCounterSensor, SensorManager.SENSOR_DELAY_FASTEST)
-                }
+                sensorManager.registerListener(this, stepCounterSensor, SensorManager.SENSOR_DELAY_UI)
             }
             stepDetectorSensor != null -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                    sensorManager.registerListener(this, stepDetectorSensor, SensorManager.SENSOR_DELAY_FASTEST, 0)
-                } else {
-                    sensorManager.registerListener(this, stepDetectorSensor, SensorManager.SENSOR_DELAY_FASTEST)
-                }
+                sensorManager.registerListener(this, stepDetectorSensor, SensorManager.SENSOR_DELAY_UI)
             }
             accelerometerSensor != null -> {
-                sensorManager.registerListener(this, accelerometerSensor, SensorManager.SENSOR_DELAY_GAME)
+                sensorManager.registerListener(this, accelerometerSensor, SensorManager.SENSOR_DELAY_UI)
             }
         }
     }
@@ -175,12 +178,11 @@ class StepSensorManager private constructor(private val context: Context) : Sens
         val manualKey = getKey("manual_steps")
 
         val lastDate = prefs.getString(lastDateKey, "") ?: ""
-        var offset = prefs.getInt(offsetKey, -1)
-        var manual = prefs.getInt(manualKey, 0)
 
         if (lastDate != todayDate) {
-            offset = -1
-            manual = 0
+            lastStepTimestamp = 0L
+            pendingStepBuffer = 0
+            lastRawHardwareSteps = -1
             prefs.edit()
                 .putString(lastDateKey, todayDate)
                 .putInt(offsetKey, -1)
@@ -192,27 +194,20 @@ class StepSensorManager private constructor(private val context: Context) : Sens
         when (event.sensor.type) {
             Sensor.TYPE_STEP_COUNTER -> {
                 val rawSteps = event.values[0].toInt()
-                if (offset == -1) {
-                    offset = rawSteps
-                    prefs.edit().putInt(offsetKey, offset).apply()
+                if (lastRawHardwareSteps == -1) {
+                    lastRawHardwareSteps = rawSteps
+                    return
                 }
-
-                val hardwareCalculated = (rawSteps - offset).coerceAtLeast(0)
-                prefs.edit().putInt(hwKey, hardwareCalculated).apply()
-
-                val totalSteps = hardwareCalculated + manual
-                _stepCountState.value = totalSteps
+                val candidateCount = rawSteps - lastRawHardwareSteps
+                if (candidateCount > 0) {
+                    lastRawHardwareSteps = rawSteps
+                    processCandidateSteps(candidateCount)
+                }
             }
 
             Sensor.TYPE_STEP_DETECTOR -> {
                 if (event.values[0] == 1.0f) {
-                    manual += 1
-                    prefs.edit()
-                        .putString(lastDateKey, todayDate)
-                        .putInt(manualKey, manual)
-                        .apply()
-                    val hardwareSteps = prefs.getInt(hwKey, 0)
-                    _stepCountState.value = hardwareSteps + manual
+                    processCandidateSteps(1)
                 }
             }
 
@@ -220,26 +215,94 @@ class StepSensorManager private constructor(private val context: Context) : Sens
                 val x = event.values[0]
                 val y = event.values[1]
                 val z = event.values[2]
-                val magnitude = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
 
-                val currentTime = System.currentTimeMillis()
-                if (magnitude > accelThreshold && (currentTime - lastAccelStepTime) > accelCooldownMs) {
-                    lastAccelStepTime = currentTime
-                    manual += 1
-                    prefs.edit()
-                        .putString(lastDateKey, todayDate)
-                        .putInt(manualKey, manual)
-                        .apply()
-                    val hardwareSteps = prefs.getInt(hwKey, 0)
-                    _stepCountState.value = hardwareSteps + manual
+                // Low-Pass Filter untuk mengisolasi gravitasi
+                gravity[0] = alpha * gravity[0] + (1 - alpha) * x
+                gravity[1] = alpha * gravity[1] + (1 - alpha) * y
+                gravity[2] = alpha * gravity[2] + (1 - alpha) * z
+
+                val linearX = x - gravity[0]
+                val linearY = y - gravity[1]
+                val linearZ = z - gravity[2]
+
+                val linearAccMagnitude = sqrt((linearX * linearX + linearY * linearY + linearZ * linearZ).toDouble()).toFloat()
+
+                // Ambang batas hentakan langkah nyata (>= 3.2 m/s²)
+                if (linearAccMagnitude >= 3.2f) {
+                    processCandidateSteps(1)
                 }
             }
         }
     }
 
+    // Algoritma Filter Cadence Kecepatan Langkah & Buffer Konfirmasi Minimal 5 Langkah
+    private fun processCandidateSteps(candidatesCount: Int) {
+        val now = System.currentTimeMillis()
+
+        for (_i in 0 until candidatesCount) {
+            val deltaMs = if (lastStepTimestamp == 0L) 500L else (now - lastStepTimestamp)
+
+            if (deltaMs < 280L) {
+                // Cadence Filter: Guncangan/kocokan tangan terlalu cepat (< 280ms), abaikan
+                continue
+            }
+
+            if (deltaMs > 2000L) {
+                // Jeda terlalu lama (> 2s): Reset buffer ke 1 untuk ritme jalan baru
+                pendingStepBuffer = 1
+                lastStepTimestamp = now
+                continue
+            }
+
+            // Ritme langkah manusia normal (280ms <= deltaMs <= 2000ms)
+            lastStepTimestamp = now
+            pendingStepBuffer++
+
+            if (pendingStepBuffer == 5) {
+                // Berhasil terkonfirmasi berjalan berirama (5 langkah berurutan)! Masukkan 5 langkah sekaligus
+                commitConfirmedSteps(5)
+            } else if (pendingStepBuffer > 5) {
+                // Ritme berjalan berlanjut secara konstan: Masukkan +1 langkah secara real-time
+                commitConfirmedSteps(1)
+            }
+        }
+    }
+
+    // Memasukkan langkah terkonfirmasi ke SharedPreferences & memicu update StateFlow
+    private fun commitConfirmedSteps(confirmedStepsCount: Int) {
+        val todayDate = getTodayDateString()
+        val lastDateKey = getKey("last_date")
+        val hwKey = getKey("hardware_steps_today")
+        val manualKey = getKey("manual_steps")
+
+        val lastDate = prefs.getString(lastDateKey, "") ?: ""
+        var manual = prefs.getInt(manualKey, 0)
+        var hwSteps = prefs.getInt(hwKey, 0)
+
+        if (lastDate != todayDate) {
+            manual = 0
+            hwSteps = 0
+            prefs.edit()
+                .putString(lastDateKey, todayDate)
+                .putInt(getKey("step_offset"), -1)
+                .putInt(hwKey, 0)
+                .putInt(manualKey, 0)
+                .apply()
+        }
+
+        hwSteps += confirmedStepsCount
+        prefs.edit()
+            .putString(lastDateKey, todayDate)
+            .putInt(hwKey, hwSteps)
+            .apply()
+
+        val newTotal = hwSteps + manual
+        _stepCountState.value = newTotal
+    }
+
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    // Fitur Simulasi / Demo: Menambah +500 langkah secara instan untuk kebutuhan presentasi
+    // Fitur Simulasi / Demo: Menambah +500 langkah secara instan (Bypass Buffer Konfirmasi)
     fun addSimulatedSteps(additionalSteps: Int = 500): Int {
         val todayDate = getTodayDateString()
         val manualKey = getKey("manual_steps")
